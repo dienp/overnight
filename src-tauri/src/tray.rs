@@ -38,6 +38,7 @@ pub struct TrayMenu {
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open Overnight", true, None::<&str>)?;
     let toggle = MenuItem::with_id(app, "toggle", "Keep awake tonight", true, None::<&str>)?;
+    let sleep = MenuItem::with_id(app, "sleep", "Sleep Now", true, None::<&str>)?;
     let help = MenuItem::with_id(app, "help", "Help", true, None::<&str>)?;
     let report = MenuItem::with_id(app, "report", "Report a Problem…", true, None::<&str>)?;
     let updates = MenuItem::with_id(app, "updates", "Check for Updates…", true, None::<&str>)?;
@@ -47,7 +48,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let separator2 = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
-        &[&open, &toggle, &separator, &help, &report, &updates, &github, &separator2, &quit],
+        &[&open, &toggle, &sleep, &separator, &help, &report, &updates, &github, &separator2, &quit],
     )?;
 
     TrayIconBuilder::with_id(TRAY_ID)
@@ -59,6 +60,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_window(app),
             "toggle" => toggle_armed(app),
+            "sleep" => sleep_now(app),
             "help" => links::docs(None),
             "report" => links::report_problem(&app.package_info().version.to_string()),
             "updates" => updates::check_now(app),
@@ -193,6 +195,16 @@ fn toggle_armed(app: &AppHandle) {
         }
         app.state::<Kicker>().kick();
     });
+}
+
+/// Sleeps the Mac once. A run stays on and holds again once you're back.
+pub fn sleep_now(app: &AppHandle) {
+    let shared = app.state::<Shared>().inner().clone();
+    if let Err(e) = monitor::sleep_now(&shared) {
+        shared.lock().unwrap().error = Some(e);
+    }
+    hide_window(app);
+    app.state::<Kicker>().kick();
 }
 
 fn now_ms() -> u64 {

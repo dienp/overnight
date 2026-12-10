@@ -29,6 +29,7 @@ unsafe extern "C" {
     fn IOServiceGetMatchingService(main_port: u32, matching: CFDictionaryRef) -> u32;
     fn IORegistryEntryCreateCFProperty(entry: u32, key: CFStringRef, allocator: CFAllocatorRef, options: u32) -> CFTypeRef;
     fn IOObjectRelease(object: u32) -> i32;
+    fn IOPMCopyAssertionsStatus(status: *mut CFDictionaryRef) -> i32;
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -169,6 +170,21 @@ pub fn input_idle() -> Option<Duration> {
     Some(Duration::from_nanos(ns.max(0) as u64))
 }
 
+/// True while macOS counts someone as using the Mac: the display is on after
+/// recent input. A Power Nap wake (lid shut, screen off) doesn't count. This
+/// is `UserIsActive` in `pmset -g assertions`.
+pub fn user_active() -> bool {
+    let mut status: CFDictionaryRef = std::ptr::null();
+    // SAFETY: on success the dictionary is an owned reference, wrapped once.
+    let status = unsafe {
+        if IOPMCopyAssertionsStatus(&mut status) != 0 || status.is_null() {
+            return false;
+        }
+        CFDictionary::<CFString, CFType>::wrap_under_create_rule(status)
+    };
+    number(&status, "UserIsActive").is_some_and(|n| n > 0)
+}
+
 /// True when `pmset -a disablesleep 1` is in effect.
 pub fn sleep_disabled() -> bool {
     root_domain_flag("SleepDisabled").unwrap_or(false)
@@ -284,6 +300,12 @@ mod tests {
             .map(|l| l.trim_end().ends_with("Yes"));
         assert_eq!(lid_closed(), lid);
         assert_eq!(sleep_disabled(), sleep_disabled_pmset());
+        let assertions = run("/usr/bin/pmset", &["-g", "assertions"]).unwrap_or_default();
+        let active = assertions
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("UserIsActive"))
+            .is_some_and(|v| v.trim() != "0");
+        assert_eq!(user_active(), active);
         // The HID system counts up from the last input on a real Mac; CI's
         // virtual Macs may not have one.
         if std::env::var_os("CI").is_none() {

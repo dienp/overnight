@@ -286,6 +286,12 @@ body {
   font-size: 12px;
 }
 
+.sleep-now {
+  display: block;
+  margin: 8px auto 0;
+  font-size: 12px;
+}
+
 .hero[data-state="morning"] .hero-hide {
   color: rgba(255, 255, 255, 0.85);
 }

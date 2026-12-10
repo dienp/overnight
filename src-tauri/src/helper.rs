@@ -59,6 +59,7 @@ pub fn prepare(ctl: &Path) -> io::Result<()> {
     fs::DirBuilder::new().recursive(true).mode(0o700).create(ctl)?;
     remove(&ctl.join("release"))?;
     remove(&ctl.join("pid"))?;
+    remove(&ctl.join("sleep"))?;
     fs::write(ctl.join("hold"), b"")
 }
 
@@ -101,6 +102,11 @@ pub fn set_hold(ctl: &Path, on: bool) -> io::Result<()> {
     }
 }
 
+/// Asks the helper to put the Mac to sleep now. Drop the hold first.
+pub fn request_sleep(ctl: &Path) -> io::Result<()> {
+    fs::write(ctl.join("sleep"), b"")
+}
+
 /// Tells the helper to restore the original setting and exit.
 pub fn release(ctl: &Path) {
     let _ = remove(&ctl.join("hold"));
@@ -112,6 +118,7 @@ pub fn cleanup(ctl: &Path) {
     let _ = remove(&ctl.join("hold"));
     let _ = remove(&ctl.join("release"));
     let _ = remove(&ctl.join("pid"));
+    let _ = remove(&ctl.join("sleep"));
 }
 
 fn remove(path: &Path) -> io::Result<()> {

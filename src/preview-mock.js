@@ -166,6 +166,15 @@ const handlers = {
     Object.assign(snap, { armed: false, holding: false, status: "Normal sleep", detail: "Closing the lid puts the Mac to sleep." });
     emit();
   },
+  sleep_now: () => {
+    Object.assign(snap, {
+      holding: false,
+      sleeping_once: true,
+      status: "Going to sleep",
+      detail: "Overnight stays on and keeps the Mac awake again once you're back.",
+    });
+    emit();
+  },
   save_settings: ({ settings }) => {
     snap.settings = settings;
     emit();

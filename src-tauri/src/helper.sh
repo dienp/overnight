@@ -3,7 +3,13 @@
 # the password again:
 #   $1/hold     present -> keep the Mac awake with the lid closed
 #   $1/release  present -> restore the original setting and exit
+#   $1/sleep    present -> put the Mac to sleep once, then remove it (the app
+#               drops the hold first and puts it back once you're back)
 #   $1/pid      written here, so the app can find this process without `ps`
+#   $1/orig     the setting from before Overnight first touched it; kept until
+#               it's restored, so a helper that ends without restoring it (the
+#               Mac shuts down mid-hold, a second helper starts) can't make the
+#               next one take Overnight's own hold for the original
 # It also exits (and restores) as soon as the app process $2 is gone, lets
 # the Mac sleep on its own if the battery drops to 8%, and puts the hold back
 # if something else turns sleep on again while it holds.
@@ -16,8 +22,15 @@ IOREG=/usr/sbin/ioreg
 # loop spawns only sleep.
 BATTERY_EVERY=6
 
-orig=$($PMSET -g | /usr/bin/awk '/SleepDisabled/ {print $2}')
-[ -z "$orig" ] && orig=0
+orig=$(/bin/cat "$D/orig" 2>/dev/null)
+case "$orig" in
+  0 | 1) ;;
+  *)
+    orig=$($PMSET -g | /usr/bin/awk '/SleepDisabled/ {print $2}')
+    [ "$orig" = 1 ] || orig=0
+    echo "$orig" >"$D/orig"
+    ;;
+esac
 echo $$ >"$D/pid"
 
 lid_closed() {
@@ -45,6 +58,13 @@ sleep_disabled() {
 cur=""
 low=0
 n=0
+
+restore() {
+  $PMSET -a disablesleep "$orig"
+  /bin/rm -f "$D/pid" "$D/orig"
+}
+# Logging out or shutting down mid-hold: put the setting back before going.
+trap 'restore; exit 0' HUP INT TERM
 while kill -0 "$P" 2>/dev/null && [ ! -e "$D/release" ]; do
   want=0
   [ -e "$D/hold" ] && want=1
@@ -67,10 +87,19 @@ while kill -0 "$P" 2>/dev/null && [ ! -e "$D/release" ]; do
     [ "$want" = 0 ] && [ -n "$cur" ] && lid_closed && $PMSET sleepnow
     cur=$want
   fi
+  if [ -e "$D/sleep" ]; then
+    /bin/rm -f "$D/sleep"
+    # The app drops the hold first; if this loop hasn't seen that yet,
+    # sleep can't happen while it's still disabled.
+    if [ "$cur" = 1 ]; then
+      $PMSET -a disablesleep 0
+      cur=0
+    fi
+    $PMSET sleepnow
+  fi
   /bin/sleep 5
 done
 
-$PMSET -a disablesleep "$orig"
-/bin/rm -f "$D/pid"
+restore
 [ "$orig" = 0 ] && [ "$cur" = 1 ] && lid_closed && $PMSET sleepnow
 exit 0

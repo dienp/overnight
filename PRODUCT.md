@@ -61,6 +61,7 @@ Terminology (use consistently):
 - *paused* / *stopped* for usage limits.
 - *continue*, matching Claude's own **Auto-continue**.
 - **Keep awake tonight** / **Let it sleep** for the main action.
+- **Sleep now** sleeps the Mac once during a run; the run carries on when you're back.
 
 Open decisions:
 - Distribution: releases are built and published automatically on every push to main that changes the app (GitHub Releases, universal). The workflow signs them with a Developer ID and notarizes them once the Apple signing secrets are set; until then they're ad-hoc signed and users approve the first open in Privacy & Security. Still open: setting those secrets, and the minimum macOS version (currently 12).

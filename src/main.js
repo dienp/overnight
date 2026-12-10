@@ -67,6 +67,7 @@ function render(s) {
   setText(arm, armPending ? "Waiting for your password…" : s.armed ? "Let it sleep" : "Keep awake tonight");
   arm.className = s.armed ? "btn quiet" : "btn primary";
   arm.disabled = armPending;
+  $("sleep-now").hidden = !s.armed || s.sleeping_once || armPending;
   // Until Keep awake tonight has worked once, say why a password prompt is coming.
   $("first-run").hidden = s.armed || armPending || s.settings.armed_before || Boolean(morning(s));
   $("error").hidden = !s.error;
@@ -645,6 +646,8 @@ function bind() {
       if (state) render(state);
     }
   });
+
+  $("sleep-now").addEventListener("click", () => invoke("sleep_now"));
 
   const tabs = [...document.querySelectorAll(".tabs button")];
   for (const b of tabs) {

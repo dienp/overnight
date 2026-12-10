@@ -3,6 +3,7 @@ mod codex;
 mod cursor;
 mod events;
 mod helper;
+mod instance;
 mod links;
 mod login;
 mod monitor;
@@ -54,6 +55,12 @@ async fn arm(app: AppHandle) -> Result<(), String> {
 fn disarm(shared: State<Shared>, kick: State<Kicker>) {
     monitor::disarm(&shared, "You stopped it.");
     kick.kick();
+}
+
+/// The popover's Sleep now.
+#[tauri::command]
+fn sleep_now(app: AppHandle) {
+    tray::sleep_now(&app);
 }
 
 #[tauri::command]
@@ -168,6 +175,11 @@ pub fn run() {
         println!("{}", serde_json::to_string_pretty(&monitor::probe(&home)).unwrap());
         return;
     }
+    // Before anything else, so a second copy touches nothing on its way out.
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let Some(_instance) = instance::claim(&home.join("Library/Application Support/dev.local.overnight")) else {
+        return;
+    };
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
@@ -214,6 +226,7 @@ pub fn run() {
             get_state,
             arm,
             disarm,
+            sleep_now,
             save_settings,
             scan_storage,
             clean_up_storage,

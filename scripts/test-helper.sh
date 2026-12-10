@@ -64,7 +64,8 @@ check() {
 }
 
 start() {
-  rm -rf "$T/ctl" && mkdir "$T/ctl" && touch "$T/ctl/hold"
+  [ "${1:-}" = keep ] || { rm -rf "$T/ctl" && mkdir "$T/ctl"; }
+  touch "$T/ctl/hold"
   : >"$T/calls"
   # A stand-in for the app process, started outside this shell's job table.
   APP=$(sh -c 'sleep 600 >/dev/null 2>&1 & echo $!')
@@ -90,6 +91,7 @@ expect "-a disablesleep 1|" "plugged in: hold resumes"
 kill "$APP"; wait "$HELPER"; APP=""
 expect "-a disablesleep 0|sleepnow|" "app gone: original setting restored, sleeps with lid shut"
 check '[ ! -e "$T/ctl/pid" ]' "removes its pid file on exit"
+check '[ ! -e "$T/ctl/orig" ]' "removes its orig file once restored"
 
 echo "Run 2: sleep was already disabled, release file, lid open"
 orig 1; battery "AC Power" 90; lid No
@@ -99,5 +101,44 @@ touch "$T/ctl/release"
 wait "$HELPER"
 expect "-a disablesleep 1|" "release: restores the original (disabled) setting, no sleepnow"
 kill "$APP"; APP=""
+
+echo "Run 3: the last helper died mid-hold without restoring"
+orig 0; battery "AC Power" 90; lid No
+start
+expect "-a disablesleep 1|" "hold file present"
+check '[ "$(cat "$T/ctl/orig")" = 0 ]' "records the original setting"
+kill -9 "$HELPER"; wait "$HELPER" 2>/dev/null; kill "$APP"; APP=""
+rm -f "$T/ctl/pid"
+: >"$T/calls"
+start keep
+expect "-a disablesleep 1|" "next night: hold file present"
+touch "$T/ctl/release"
+wait "$HELPER"
+expect "-a disablesleep 0|" "release: restores the recorded original, not the stale hold"
+check '[ ! -e "$T/ctl/orig" ]' "orig file gone after restoring"
+kill "$APP"; APP=""
+
+echo "Run 4: shut down mid-hold"
+orig 0; battery "AC Power" 90; lid No
+start
+expect "-a disablesleep 1|" "hold file present"
+kill -TERM "$HELPER"; wait "$HELPER"
+expect "-a disablesleep 0|" "TERM: original setting restored"
+check '[ ! -e "$T/ctl/pid" ] && [ ! -e "$T/ctl/orig" ]' "TERM: pid and orig files removed"
+kill "$APP"; APP=""
+
+echo "Run 5: Sleep now during a run"
+orig 0; battery "AC Power" 90; lid No
+start
+expect "-a disablesleep 1|" "hold file present"
+rm "$T/ctl/hold"; touch "$T/ctl/sleep"
+expect "-a disablesleep 0|sleepnow|" "hold dropped, then sleeps once"
+check '[ ! -e "$T/ctl/sleep" ]' "sleep request consumed"
+expect "" "stays released until the app holds again"
+touch "$T/ctl/hold"
+expect "-a disablesleep 1|" "back: hold resumes"
+touch "$T/ctl/sleep"
+expect "-a disablesleep 0|sleepnow|-a disablesleep 1|" "sleep request with the hold still there: released for the sleep"
+touch "$T/ctl/release"; wait "$HELPER"; kill "$APP"; APP=""
 
 exit "$FAILED"

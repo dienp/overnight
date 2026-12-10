@@ -6,6 +6,12 @@ The technical side of Overnight: how it keeps the lid closed, how it reads what 
 
 Only root can stop a MacBook from sleeping when its lid closes (`pmset -a disablesleep 1`). When you press Keep awake tonight, macOS asks for your password once and Overnight starts a small root shell script, [helper.sh](src-tauri/src/helper.sh). For the rest of the night the app steers it through files in `~/Library/Application Support/dev.local.overnight/ctl/`. The script keeps the Mac awake while `hold` exists, and restores the original setting and exits when `release` appears. It writes its process ID to `pid` in the same folder.
 
+The setting from before the first hold goes in `orig`, which stays until the helper restores it. If a helper ends without restoring (the Mac shut down mid-hold, say), the next one reads `orig` instead of taking the leftover hold for your own setting. Logging out or shutting down mid-hold also restores it: the helper puts the setting back when it's told to stop.
+
+**Sleep now** sleeps the Mac without ending the run. The app removes `hold` and creates `sleep`; the helper turns sleep back on, runs `pmset sleepnow` and deletes `sleep`. The app keeps the hold off until the Mac has slept (the wall clock gets ahead of the awake-time clock, which stops during sleep) and someone is using it again (`UserIsActive`, with the lid open), so a Power Nap wake doesn't bring the hold back. If the Mac is still awake a minute later, something stopped the sleep and the hold comes back.
+
+Only one copy of Overnight runs at a time. At launch it takes an exclusive lock on `instance.lock` in its data folder; a second copy waits up to five seconds (an update restarts into the new version just before the old one exits) and then quits. Two copies would each start a helper on the same control files.
+
 The helper restores the original setting and exits as soon as the app quits or crashes. It lets the Mac sleep by itself at 8% battery, even if the app is stuck, and puts the hold back if something else turns sleep on again during the night.
 
 Nothing is installed system-wide. There's no sudoers entry, launch daemon or kernel extension, and once the helper exits the Mac is back to normal.

@@ -20,7 +20,7 @@ use std::{
         Arc, Mutex,
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
@@ -47,7 +47,58 @@ const ASK_NOTE_WITHIN: Duration = Duration::from_secs(30 * 60);
 /// minute every hour, end without one.
 const DONE_AFTER_WORK: Duration = Duration::from_secs(5 * 60);
 
+/// Sleep now: the wall clock running this far ahead of the awake-time clock
+/// means the Mac slept since the button was pressed.
+const SLEPT_AFTER: Duration = Duration::from_secs(15);
+/// Sleep now: still awake after this long means something stopped the sleep.
+const SLEEP_TIMEOUT: Duration = Duration::from_secs(60);
+const DIDNT_SLEEP: &str = "The Mac didn't go to sleep, so Overnight is keeping it awake again.";
+
 pub type Shared = Arc<Mutex<Core>>;
+
+/// A Sleep now under way: the hold stays off until the Mac has slept and
+/// someone is using it again.
+#[derive(Clone, Copy, Debug)]
+struct SleepOnce {
+    /// Awake time: macOS stops this clock while the Mac sleeps.
+    asked: Instant,
+    asked_wall: SystemTime,
+    slept: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SleepStep {
+    Waiting,
+    Back,
+    DidntSleep,
+}
+
+impl SleepOnce {
+    fn new() -> Self {
+        Self { asked: Instant::now(), asked_wall: SystemTime::now(), slept: false }
+    }
+
+    fn step(&mut self, user_active: bool, lid_closed: Option<bool>) -> SleepStep {
+        let awake = self.asked.elapsed();
+        let wall = self.asked_wall.elapsed().unwrap_or(awake);
+        sleep_step(&mut self.slept, awake, wall, user_active, lid_closed)
+    }
+}
+
+/// A Power Nap wake has the lid shut or the screen off, so only someone
+/// actually using the Mac again ends the pause.
+fn sleep_step(slept: &mut bool, awake: Duration, wall: Duration, user_active: bool, lid_closed: Option<bool>) -> SleepStep {
+    if wall.saturating_sub(awake) >= SLEPT_AFTER {
+        *slept = true;
+    }
+    if *slept {
+        if user_active && lid_closed != Some(true) { SleepStep::Back } else { SleepStep::Waiting }
+    } else if awake >= SLEEP_TIMEOUT {
+        SleepStep::DidntSleep
+    } else {
+        SleepStep::Waiting
+    }
+}
 
 /// Wakes the monitor loop early, e.g. right after a button press.
 pub struct Kicker(pub Mutex<Sender<()>>);
@@ -95,6 +146,8 @@ pub struct Snapshot {
     /// A newer version on GitHub, until it's installed.
     pub update: Option<updates::UpdateView>,
     pub open_at_login: bool,
+    /// Sleep now was pressed; the hold comes back once you're back.
+    pub sleeping_once: bool,
 }
 
 pub struct Core {
@@ -114,6 +167,7 @@ pub struct Core {
     armed_at: Option<DateTime<Local>>,
     stops_at: Option<DateTime<Local>>,
     holding: bool,
+    sleep_once: Option<SleepOnce>,
     claude_active: bool,
     /// When Claude last started working.
     working_since: Option<Instant>,
@@ -167,6 +221,7 @@ impl Core {
             armed_at: None,
             stops_at: None,
             holding: false,
+            sleep_once: None,
             claude_active: false,
             working_since: None,
             worked: None,
@@ -269,6 +324,33 @@ fn start_helper(shared: &Shared) -> Result<(), String> {
     helper::launch(&ctl, std::process::id())
 }
 
+/// Puts the Mac to sleep once without ending the run: the hold comes off,
+/// the helper sleeps the Mac, and the hold comes back once you're using the
+/// Mac again.
+pub fn sleep_now(shared: &Shared) -> Result<(), String> {
+    let mut core = shared.lock().unwrap();
+    if !core.want_armed {
+        // Nothing of Overnight's in the way: an ordinary sleep.
+        return system::run("/usr/bin/pmset", &["sleepnow"])
+            .map(|_| ())
+            .ok_or_else(|| "macOS didn't accept the sleep request.".into());
+    }
+    let ctl = core.paths.ctl.clone();
+    if !helper::status(&ctl).running {
+        return Err("The helper is still starting. Try again in a moment.".into());
+    }
+    helper::set_hold(&ctl, false)
+        .and_then(|()| helper::request_sleep(&ctl))
+        .map_err(|e| e.to_string())?;
+    core.sleep_once = Some(SleepOnce::new());
+    if core.holding {
+        core.holding = false;
+        events::append(&core.paths.log, "hold_off", "Sleep now: Overnight stays on", core.snapshot.power.percent);
+    }
+    core.error = None;
+    Ok(())
+}
+
 /// Lets the Mac sleep normally again.
 pub fn disarm(shared: &Shared, reason: &str) {
     let mut core = shared.lock().unwrap();
@@ -285,6 +367,7 @@ fn end_run(core: &mut Core, kind: &str, reason: &str, battery: Option<u8>) {
     core.want_armed = false;
     core.helper_seen = false;
     core.holding = false;
+    core.sleep_once = None;
     core.armed_at = None;
     core.stops_at = None;
 }
@@ -309,6 +392,7 @@ pub fn tick(app: &AppHandle, shared: &Shared) {
     let thermal = system::thermal();
     let disk = system::disk();
     let sleep_disabled = system::sleep_disabled();
+    let user_active = system::user_active();
     let helper = helper::status(&ctl);
     let now = Local::now();
 
@@ -412,7 +496,20 @@ pub fn tick(app: &AppHandle, shared: &Shared) {
                 let grace = core
                     .armed_at
                     .is_some_and(|t| (now - t).to_std().unwrap_or_default() < idle_after);
-                let hold = should_hold(s.mode, claude.active, grace);
+                let pause = match core.sleep_once.as_mut().map(|z| z.step(user_active, lid)) {
+                    Some(SleepStep::Waiting) => true,
+                    Some(SleepStep::Back) => {
+                        core.sleep_once = None;
+                        false
+                    }
+                    Some(SleepStep::DidntSleep) => {
+                        core.sleep_once = None;
+                        core.error = Some(DIDNT_SLEEP.into());
+                        false
+                    }
+                    None => false,
+                };
+                let hold = !pause && should_hold(s.mode, claude.active, grace);
                 // Checked every tick, so the helper follows even if the file goes missing.
                 if hold != core.paths.ctl.join("hold").exists() {
                     if let Err(e) = helper::set_hold(&core.paths.ctl, hold) {
@@ -540,6 +637,7 @@ To undo it, run sudo pmset -a disablesleep 0 in Terminal."
             error: core.error.clone(),
             update: updates::view(app),
             open_at_login: login::enabled(app),
+            sleeping_once: core.sleep_once.is_some(),
         };
         core.snapshot.clone()
     };
@@ -784,6 +882,11 @@ and Overnight's battery and heat guards aren't watching."
         } else {
             ("Normal sleep", "Closing the lid puts the Mac to sleep.".to_string())
         }
+    } else if core.sleep_once.is_some() {
+        (
+            "Going to sleep",
+            "Overnight stays on and keeps the Mac awake again once you're back.".to_string(),
+        )
     } else if !core.holding {
         let why = if claude.needs_you > 0 { "Claude is waiting for you" } else { "Claude is idle" };
         (
@@ -857,6 +960,28 @@ mod tests {
 
     fn battery(on_ac: bool, pct: u8) -> Power {
         Power { on_ac, percent: Some(pct), ..Default::default() }
+    }
+
+    #[test]
+    fn sleep_now_pauses_until_someone_is_back() {
+        let s = |n: u64| Duration::from_secs(n);
+        let mut slept = false;
+        // Pressed, not asleep yet: someone's still at the Mac, but that's the
+        // press itself.
+        assert_eq!(sleep_step(&mut slept, s(5), s(5), true, Some(false)), SleepStep::Waiting);
+        // Asleep for an hour, then a Power Nap wake: lid shut, nobody there.
+        assert_eq!(sleep_step(&mut slept, s(20), s(3620), false, Some(true)), SleepStep::Waiting);
+        assert!(slept);
+        // Lid open but the screen never came on.
+        assert_eq!(sleep_step(&mut slept, s(30), s(3630), false, Some(false)), SleepStep::Waiting);
+        // Someone is using it again.
+        assert_eq!(sleep_step(&mut slept, s(40), s(3640), true, Some(false)), SleepStep::Back);
+        // Clamshell with an external display: no lid reading on some Macs.
+        assert_eq!(sleep_step(&mut slept, s(40), s(3640), true, None), SleepStep::Back);
+
+        let mut slept = false;
+        assert_eq!(sleep_step(&mut slept, s(59), s(60), true, Some(false)), SleepStep::Waiting);
+        assert_eq!(sleep_step(&mut slept, s(60), s(61), true, Some(false)), SleepStep::DidntSleep);
     }
 
     #[test]
