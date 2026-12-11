@@ -89,9 +89,8 @@ expect "-a disablesleep 0|sleepnow|" "battery at 7%: failsafe lets it sleep"
 battery "AC Power" 7
 expect "-a disablesleep 1|" "plugged in: hold resumes"
 kill "$APP"; wait "$HELPER"; APP=""
-expect "-a disablesleep 0|sleepnow|" "app gone: original setting restored, sleeps with lid shut"
+expect "-a disablesleep 0|sleepnow|" "app gone: normal sleep back on, sleeps with lid shut"
 check '[ ! -e "$T/ctl/pid" ]' "removes its pid file on exit"
-check '[ ! -e "$T/ctl/orig" ]' "removes its orig file once restored"
 
 echo "Run 2: sleep was already disabled, release file, lid open"
 orig 1; battery "AC Power" 90; lid No
@@ -99,23 +98,18 @@ start
 expect "-a disablesleep 1|" "hold file present"
 touch "$T/ctl/release"
 wait "$HELPER"
-expect "-a disablesleep 1|" "release: restores the original (disabled) setting, no sleepnow"
+expect "-a disablesleep 0|" "release: normal sleep back on, no sleepnow"
 kill "$APP"; APP=""
 
-echo "Run 3: the last helper died mid-hold without restoring"
-orig 0; battery "AC Power" 90; lid No
-start
-expect "-a disablesleep 1|" "hold file present"
-check '[ "$(cat "$T/ctl/orig")" = 0 ]' "records the original setting"
-kill -9 "$HELPER"; wait "$HELPER" 2>/dev/null; kill "$APP"; APP=""
-rm -f "$T/ctl/pid"
-: >"$T/calls"
+echo "Run 3: an earlier helper left sleep disabled (and an old orig file)"
+orig 1; battery "AC Power" 90; lid No
+rm -rf "$T/ctl" && mkdir "$T/ctl" && echo 1 >"$T/ctl/orig"
 start keep
-expect "-a disablesleep 1|" "next night: hold file present"
+expect "-a disablesleep 1|" "hold file present"
+check '[ ! -e "$T/ctl/orig" ]' "old orig file removed"
 touch "$T/ctl/release"
 wait "$HELPER"
-expect "-a disablesleep 0|" "release: restores the recorded original, not the stale hold"
-check '[ ! -e "$T/ctl/orig" ]' "orig file gone after restoring"
+expect "-a disablesleep 0|" "release: normal sleep back on, not the stale hold"
 kill "$APP"; APP=""
 
 echo "Run 4: shut down mid-hold"
@@ -123,8 +117,8 @@ orig 0; battery "AC Power" 90; lid No
 start
 expect "-a disablesleep 1|" "hold file present"
 kill -TERM "$HELPER"; wait "$HELPER"
-expect "-a disablesleep 0|" "TERM: original setting restored"
-check '[ ! -e "$T/ctl/pid" ] && [ ! -e "$T/ctl/orig" ]' "TERM: pid and orig files removed"
+expect "-a disablesleep 0|" "TERM: normal sleep back on"
+check '[ ! -e "$T/ctl/pid" ]' "TERM: pid file removed"
 kill "$APP"; APP=""
 
 echo "Run 5: Sleep now during a run"

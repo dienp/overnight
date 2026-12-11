@@ -2,14 +2,14 @@
 # prompt, then driven by files in a control directory so the app never needs
 # the password again:
 #   $1/hold     present -> keep the Mac awake with the lid closed
-#   $1/release  present -> restore the original setting and exit
+#   $1/release  present -> turn normal sleep back on and exit
 #   $1/sleep    present -> put the Mac to sleep once, then remove it (the app
 #               drops the hold first and puts it back once you're back)
 #   $1/pid      written here, so the app can find this process without `ps`
-#   $1/orig     the setting from before Overnight first touched it; kept until
-#               it's restored, so a helper that ends without restoring it (the
-#               Mac shuts down mid-hold, a second helper starts) can't make the
-#               next one take Overnight's own hold for the original
+# Whenever it stops it turns normal sleep back on (disablesleep 0) rather than
+# restoring whatever it found: a value it found could be a hold some earlier
+# helper never undid, and restoring that would leave the Mac unable to sleep
+# after every run.
 # It also exits (and restores) as soon as the app process $2 is gone, lets
 # the Mac sleep on its own if the battery drops to 8%, and puts the hold back
 # if something else turns sleep on again while it holds.
@@ -22,15 +22,8 @@ IOREG=/usr/sbin/ioreg
 # loop spawns only sleep.
 BATTERY_EVERY=6
 
-orig=$(/bin/cat "$D/orig" 2>/dev/null)
-case "$orig" in
-  0 | 1) ;;
-  *)
-    orig=$($PMSET -g | /usr/bin/awk '/SleepDisabled/ {print $2}')
-    [ "$orig" = 1 ] || orig=0
-    echo "$orig" >"$D/orig"
-    ;;
-esac
+# Left by older versions, which restored the value recorded here.
+/bin/rm -f "$D/orig"
 echo $$ >"$D/pid"
 
 lid_closed() {
@@ -60,8 +53,8 @@ low=0
 n=0
 
 restore() {
-  $PMSET -a disablesleep "$orig"
-  /bin/rm -f "$D/pid" "$D/orig"
+  $PMSET -a disablesleep 0
+  /bin/rm -f "$D/pid"
 }
 # Logging out or shutting down mid-hold: put the setting back before going.
 trap 'restore; exit 0' HUP INT TERM
@@ -101,5 +94,5 @@ while kill -0 "$P" 2>/dev/null && [ ! -e "$D/release" ]; do
 done
 
 restore
-[ "$orig" = 0 ] && [ "$cur" = 1 ] && lid_closed && $PMSET sleepnow
+[ "$cur" = 1 ] && lid_closed && $PMSET sleepnow
 exit 0

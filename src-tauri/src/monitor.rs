@@ -330,6 +330,12 @@ fn start_helper(shared: &Shared) -> Result<(), String> {
 pub fn sleep_now(shared: &Shared) -> Result<(), String> {
     let mut core = shared.lock().unwrap();
     if !core.want_armed {
+        // pmset sleepnow quietly does nothing while sleep is disabled.
+        if system::sleep_disabled() {
+            return Err("Sleep is turned off on this Mac (pmset disablesleep), so it can't sleep. \
+Start and stop Overnight once to turn it back on."
+                .into());
+        }
         // Nothing of Overnight's in the way: an ordinary sleep.
         return system::run("/usr/bin/pmset", &["sleepnow"])
             .map(|_| ())
