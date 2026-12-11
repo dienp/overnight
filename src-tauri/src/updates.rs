@@ -26,6 +26,9 @@ const EVERY: Duration = Duration::from_secs(6 * 3600);
 /// The thread wakes this often to see whether a check is due. Sleep pauses
 /// its timer, so it can't simply wait the full six hours.
 const WAKE: Duration = Duration::from_secs(30 * 60);
+/// After the popover closes, how long to wait before installing, so closing
+/// and quickly reopening it doesn't restart the app under you.
+const AFTER_CLOSE: Duration = Duration::from_secs(3);
 const BUSY: &str = "Overnight can update once it stops keeping the Mac awake.";
 
 #[derive(Default)]
@@ -76,12 +79,35 @@ pub fn spawn(app: AppHandle) {
             }
             // Asked each time the thread wakes, so a version found during
             // the night installs soon after the night ends.
-            if on && by_itself && ready_now(&app) {
-                let _ = tauri::async_runtime::block_on(install(app.clone(), true));
+            if on && by_itself {
+                install_if_ready(&app);
             }
             thread::sleep(WAKE);
         }
     });
+}
+
+/// The popover just closed. A version found while it was open installs now
+/// rather than at the next wake, up to half an hour later.
+pub fn popover_closed(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        thread::sleep(AFTER_CLOSE);
+        let by_itself = {
+            let core = app.state::<Shared>();
+            let core = core.lock().unwrap();
+            core.settings.check_updates && core.settings.install_updates
+        };
+        if by_itself {
+            install_if_ready(&app);
+        }
+    });
+}
+
+fn install_if_ready(app: &AppHandle) {
+    if ready_now(app) {
+        let _ = tauri::async_runtime::block_on(install(app.clone(), true));
+    }
 }
 
 fn ready_now(app: &AppHandle) -> bool {
@@ -161,6 +187,10 @@ pub async fn install(app: AppHandle, by_itself: bool) -> Result<(), String> {
         let Some(update) = st.found.clone() else {
             return Err("There's no update to install.".into());
         };
+        // The timer, a closed popover and the Install button can all ask.
+        if st.installing {
+            return Err("The update is already installing.".into());
+        }
         st.installing = true;
         st.error = None;
         update

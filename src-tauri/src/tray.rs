@@ -160,6 +160,7 @@ pub fn hide_window(app: &AppHandle) {
     };
     let _ = w.hide();
     HIDDEN_AT_MS.store(now_ms(), Ordering::Relaxed);
+    updates::popover_closed(app);
     let opened = OPENED.load(Ordering::Relaxed);
     let app = app.clone();
     thread::spawn(move || {
