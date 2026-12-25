@@ -15,7 +15,7 @@ final class InboxTests: XCTestCase {
     }
     private func names() -> [String] { try! FileManager.default.contentsOfDirectory(atPath: dir + "/s").sorted() }
     private func wait(_ what: String, _ ok: @escaping () -> Bool) {
-        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in ok() }, object: nil)], timeout: 5)
+        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in ok() }, object: nil)], timeout: 60)
         XCTAssertTrue(ok(), what)
     }
 

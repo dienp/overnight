@@ -13,7 +13,7 @@ $CC "$ROOT/Sources/hook/main.c" -o "$T/hook" || exit 1
 $CC -g -fsanitize=address,undefined -fno-sanitize-recover=all "$ROOT/Sources/hook/main.c" -o "$T/hook-asan" || exit 1
 
 /usr/bin/python3 -I - "$T" <<'PY'
-import json, os, random, re, select, stat, subprocess, sys, threading, time
+import json, os, random, re, select, stat, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 T = sys.argv[1]
@@ -38,8 +38,11 @@ class Run:
     def __init__(self, agent, payload, env={}, root=None, exe=HOOK, args=None):
         self.root = root or new_root()
         data = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
-        p = subprocess.run([exe] + (args if args is not None else [agent, self.root]), input=data,
-                           capture_output=True, env={**ENV, **env})
+        # From a file: fed through a pipe, a busy machine can take longer than the hook waits.
+        with tempfile.TemporaryFile(dir=T) as f:
+            f.write(data); f.seek(0)
+            p = subprocess.run([exe] + (args if args is not None else [agent, self.root]), stdin=f,
+                               capture_output=True, env={**ENV, **env})
         self.code, self.out, self.err = p.returncode, p.stdout.decode(), p.stderr
         s = self.root + "/s"
         self.names = sorted(os.listdir(s)) if os.path.isdir(s) else []

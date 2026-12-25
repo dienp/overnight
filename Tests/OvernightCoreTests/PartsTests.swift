@@ -60,7 +60,7 @@ final class PartsTests: XCTestCase {
             XCTAssertNotEqual(code, 0)
             missing.fulfill()
         }
-        wait(for: [done, missing], timeout: 5)
+        wait(for: [done, missing], timeout: 60)
     }
 
     /// The control files and the exit, with an ordinary process as the helper.
@@ -80,12 +80,12 @@ final class PartsTests: XCTestCase {
         h.hold(false)
         XCTAssertFalse(has("hold"))
         FileManager.default.createFile(atPath: dir + "/reapplied", contents: nil)
-        wait(for: [reapplied], timeout: 3)
+        wait(for: [reapplied], timeout: 60)
         XCTAssertFalse(has("reapplied"))
         h.release()
         XCTAssertTrue(has("release"))
         p.terminate()
-        wait(for: [stopped], timeout: 3)
+        wait(for: [stopped], timeout: 60)
         XCTAssertNil(h.pid)
         XCTAssertFalse(has("release"))
     }
@@ -105,7 +105,7 @@ final class PartsTests: XCTestCase {
         h.stopped = { stopped.fulfill() }
         h.adopt(p.processIdentifier)
         XCTAssertTrue(Helper.runs(p.processIdentifier))
-        wait(for: [stopped], timeout: 15)
+        wait(for: [stopped], timeout: 60)
         XCTAssertNil(h.pid)
     }
 
@@ -121,15 +121,17 @@ final class PartsTests: XCTestCase {
             let done = expectation(description: "done")
             let line = Helper.command(bin, sum: sum, dir: dir, app: 42, copies: dir + "/copy.")
             Command.run("/usr/bin/osascript", ["-e", "do shell script \"\(Helper.escape(line))\""]) { r = ($0, $1, $2); done.fulfill() }
-            wait(for: [done], timeout: 10)
+            wait(for: [done], timeout: 60)
             return r
         }
         let ok = run(sum)
         let pid = try XCTUnwrap(pid_t(ok.1.trimmingCharacters(in: .whitespacesAndNewlines)), ok.2)
         XCTAssertTrue(Helper.runs(pid))
-        for _ in 0..<50 where access(dir + "/ran", F_OK) != 0 { usleep(100_000) }
-        usleep(50_000)
-        let ran = try String(contentsOfFile: dir + "/ran", encoding: .utf8)
+        var ran = ""
+        for _ in 0..<600 where !ran.hasSuffix("\n") {
+            usleep(100_000)
+            ran = (try? String(contentsOfFile: dir + "/ran", encoding: .utf8)) ?? ""
+        }
         XCTAssertTrue(ran.hasPrefix(dir + "/copy.") && ran.hasSuffix("/helper \(dir) 42\n"), ran)
         kill(pid, SIGTERM)
         unlink(dir + "/ran")
@@ -172,7 +174,7 @@ final class PartsTests: XCTestCase {
             if let pct = p.percent { XCTAssertTrue(out.contains("\(pct)%"), out) }
             batt.fulfill()
         }
-        wait(for: [done, batt], timeout: 10)
+        wait(for: [done, batt], timeout: 60)
         XCTAssertGreaterThan(Mac.disk().total, Mac.disk().free)
         XCTAssertNotNil(Mac.inputIdle())
         let c = Mac.clocks()

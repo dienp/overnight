@@ -531,20 +531,47 @@ final class ProcessTests: XCTestCase {
         let before = Date()
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "sleep 20 & while :; do :; done"]
+        p.arguments = ["-c", "sleep 90 & while :; do :; done"]
         try p.run()
         defer { p.terminate() }
-        usleep(600_000)
+        // A busy build machine can take its time to start it.
+        try wait { Processes.tree(p.processIdentifier).count == 2 }
         XCTAssertTrue(Processes.alive(p.processIdentifier, started: 0))
         XCTAssertTrue(Processes.alive(p.processIdentifier, started: Processes.start(p.processIdentifier)!))
         XCTAssertFalse(Processes.alive(p.processIdentifier, started: 5))
         XCTAssertEqual(Processes.tree(p.processIdentifier).count, 2)
-        XCTAssertGreaterThan(Processes.cpu(p.processIdentifier), 0.2)
         XCTAssertTrue(Processes.startedChild(of: getpid(), after: before - 2))
         XCTAssertFalse(Processes.startedChild(of: getpid(), after: before + 5))
         XCTAssertFalse(Processes.startedChild(of: getpid(), after: before - 2, atLeast: 5))
         XCTAssertFalse(Processes.startedChild(of: 0, after: before - 2))
         XCTAssertNil(Processes.start(99999))
+        // As much CPU as ps says, give or take its hundredths.
+        try wait { Processes.cpu(p.processIdentifier) > 0.3 }
+        let least = try cpuTime(p.processIdentifier), ours = Processes.cpu(p.processIdentifier), most = try cpuTime(p.processIdentifier)
+        XCTAssertGreaterThan(least, 0.2)
+        XCTAssertGreaterThan(ours, least - 0.03)
+        XCTAssertLessThan(ours, most + 0.03)
         kill(Processes.tree(p.processIdentifier).last!, SIGTERM)
+    }
+
+    private func wait(_ until: () -> Bool) throws {
+        let end = Date() + 60
+        while !until() {
+            guard Date() < end else { return XCTFail("nothing after a minute") }
+            usleep(50_000)
+        }
+    }
+
+    /// "0:01.25" from ps, in seconds.
+    private func cpuTime(_ pid: pid_t) throws -> Double {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/bin/ps")
+        p.arguments = ["-o", "time=", "-p", "\(pid)"]
+        p.environment = ["LC_ALL": "C"]
+        p.standardOutput = out
+        try p.run()
+        p.waitUntilExit()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return try text.split(separator: ":").reduce(0) { try $0 * 60 + XCTUnwrap(Double($1)) }
     }
 }

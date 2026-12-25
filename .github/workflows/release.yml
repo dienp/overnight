@@ -59,9 +59,14 @@ jobs:
           sh scripts/test-helper.sh >helper.log 2>&1 & helper=$!
           sh scripts/test-hook.sh >hook.log 2>&1 & hook=$!
           failed=0
-          wait $swift || failed=1
-          wait $helper || failed=1
-          wait $hook || failed=1
+          for suite in swift helper hook; do
+            code=0
+            wait "${!suite}" || code=$?
+            echo "$suite: exit $code, $(tail -n 1 "$suite.log")"
+            if [ "$code" != 0 ]; then failed=1; fi
+          done
+          # Before the full logs, whose end GitHub can cut off.
+          grep -HE "error:|FAIL|Traceback" swift.log helper.log hook.log || true
           cat swift.log helper.log hook.log
           exit $failed
 
