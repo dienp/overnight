@@ -1,17 +1,19 @@
-"""Draws Overnight's menu bar icons and the app icon source.
+"""Draws Overnight's menu bar icons and the app icon, into Resources/.
 
-    python3 scripts/make-icons.py && npx tauri icon app-icon.png
+    python3 scripts/make-icons.py
 
 Needs Pillow. Shapes are drawn 8x larger and scaled down for clean edges.
 """
 
 import math
+import subprocess
+import tempfile
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-TRAY = ROOT / "src-tauri" / "icons" / "tray"
+RESOURCES = ROOT / "Resources"
 SS = 8  # supersampling factor
 
 
@@ -48,14 +50,13 @@ def tray_icon(mask, px=36):
 
 
 def make_tray():
-    TRAY.mkdir(parents=True, exist_ok=True)
     size, s = 36 * SS, SS
     full = crescent(size, s)
     outline = ImageChops.subtract(full, crescent(size, s, inset=2.2))
     star = sparkle(size, 28.5 * s, 7.5 * s, 5 * s, 1.5 * s)
-    tray_icon(outline).save(TRAY / "off.png")
-    tray_icon(full).save(TRAY / "standby.png")
-    tray_icon(ImageChops.lighter(full, star)).save(TRAY / "on.png")
+    tray_icon(outline).save(RESOURCES / "MenuOff@2x.png")
+    tray_icon(full).save(RESOURCES / "MenuStandby@2x.png")
+    tray_icon(ImageChops.lighter(full, star)).save(RESOURCES / "MenuOn@2x.png")
 
 
 def make_app_icon():
@@ -94,7 +95,20 @@ def make_app_icon():
     canvas.resize((px, px), Image.LANCZOS).save(ROOT / "app-icon.png")
 
 
+def make_icns():
+    icon = Image.open(ROOT / "app-icon.png")
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp) / "AppIcon.iconset"
+        folder.mkdir()
+        # Each pixel size once, up to what Finder and notifications show. The
+        # 1024 px one alone would be half the size of the app.
+        for name, px in [("16x16", 16), ("16x16@2x", 32), ("32x32@2x", 64), ("128x128", 128), ("128x128@2x", 256), ("256x256@2x", 512)]:
+            icon.resize((px, px), Image.LANCZOS).save(folder / f"icon_{name}.png", optimize=True)
+        subprocess.run(["iconutil", "-c", "icns", folder, "-o", RESOURCES / "AppIcon.icns"], check=True)
+
+
 if __name__ == "__main__":
     make_tray()
     make_app_icon()
-    print("wrote", TRAY, "and", ROOT / "app-icon.png")
+    make_icns()
+    print("wrote", RESOURCES, "and", ROOT / "app-icon.png")

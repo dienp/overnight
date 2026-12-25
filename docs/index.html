@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Overnight: let Claude keep working while you sleep</title>
+    <title>Overnight: close the lid, your agents keep working</title>
     <meta
       name="description"
-      content="Overnight keeps your MacBook awake with the lid closed while Claude Code works, then lets it sleep when the work is done."
+      content="Overnight keeps your MacBook awake with the lid closed while Claude Code, Codex or Grok Build works, then lets it sleep when the work is done."
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="assets/moon.svg" />
@@ -76,23 +76,23 @@
     <main>
       <section class="hero" id="top" data-time="8 PM" data-name="Tonight" data-phase="dusk">
         <div class="hero-text">
-          <h1>Let Claude keep working while you sleep</h1>
+          <h1>Close the lid. Your agents keep working.</h1>
           <p class="lede">
-            Close your MacBook at night and Claude carries on with its work. When it's done, your Mac goes to
-            sleep by itself.
+            Close your MacBook at night and your coding agents carry on with their work. When they're done, your Mac
+            goes to sleep by itself.
           </p>
           <p class="actions">
             <a class="button" href="https://github.com/dienp/overnight/releases/latest/download/Overnight-macos.zip">Download for Mac</a>
             <a class="button ghost" href="#tonight">How to start</a>
           </p>
           <p class="meta">
-            <span data-version>The latest version</span>, free, for macOS 12 or later. Works with Claude Code in
-            the Claude app or in Terminal.
+            <span data-version>The latest version</span>, free, for macOS 12 or later. Works with Claude Code,
+            Codex and Grok Build.
           </p>
         </div>
 
         <svg class="art hero-art" viewBox="96 70 600 450" role="img"
-          aria-label="A MacBook on a desk at night. Its lid closes as the moon rises, and a speech bubble above it shows Claude still typing.">
+          aria-label="A MacBook on a desk at night. Its lid closes as the moon rises, and a speech bubble above it shows an agent still typing.">
           <defs>
             <linearGradient id="desk-top" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stop-color="#30336c" /><stop offset="1" stop-color="#25285a" />
@@ -207,8 +207,9 @@
               <h3>Download and open Overnight</h3>
               <p>
                 Drag it into your Applications folder and open it. A small moon appears at the top of your
-                screen, next to the clock.
+                screen, next to the clock. Click it and press <span class="ui">Connect…</span> to connect your agents.
               </p>
+              <p class="aside"><a href="#connect">How to connect an agent</a></p>
               <p class="aside"><a href="#open-anyway">Mac won't open it the first time?</a></p>
             </li>
 
@@ -295,7 +296,8 @@
               </div>
               <h3>Close the lid and go to bed</h3>
               <p>
-                Claude keeps working. When it's finished, or at 8 in the morning by default, your Mac goes to sleep.
+                Your agents keep working. When they're finished, or at 8 in the morning by default, your Mac goes to
+                sleep.
               </p>
             </li>
           </ol>
@@ -305,6 +307,39 @@
         </div>
 
         <div class="column">
+          <h2 id="connect">Connect your agents</h2>
+          <p>
+            An agent that's connected tells Overnight when it starts working, when it's done and when it needs you.
+            You set this up once.
+          </p>
+          <ol class="numbered">
+            <li>Click the moon and press <span class="ui">Connect…</span> to open the Agents tab in Settings.</li>
+            <li>
+              Press <span class="ui">Connect</span> next to each agent you use: <span class="ui">Claude Code</span>,
+              <span class="ui">Codex</span>, <span class="ui">Grok Build in the terminal</span>, or
+              <span class="ui">Grok Build app and Cursor</span>.
+            </li>
+            <li>
+              If you use Codex, there's one more step, because Codex asks before it runs anything new. Type
+              <span class="ui">/hooks</span> in Codex, or open Settings &gt; Hooks in its app, and trust Overnight's.
+            </li>
+          </ol>
+          <p>
+            Connecting adds a few lines to the agent's own settings and saves a copy of the old file next to it. The
+            agent then reports which session it was and what happened. It never reports your prompts or its replies.
+          </p>
+          <p>
+            Without a connected agent, Overnight can't tell when the work is done. It then keeps your Mac awake until
+            your stop time, or until you stop it.
+          </p>
+          <p class="note">
+            To add another agent later, click the moon, then the gear, and choose <span class="ui">Agents</span>.
+          </p>
+          <p class="note">
+            The Grok Build app and Cursor don't say when they're waiting for your answer or approval. Overnight shows
+            those sessions as working, and keeps the Mac awake for them.
+          </p>
+
           <div class="with-art art" id="lid-lock">
             <div>
               <h2>Why it asks for your password</h2>
@@ -313,8 +348,8 @@
                 that, so your Mac asks for your password before Overnight can keep it awake.
               </p>
               <p>
-                The permission lasts one night. When the night is over, or you quit Overnight, your Mac goes back
-                to its usual settings and nothing stays behind. The next night, it asks again.
+                The permission lasts one night. When the night is over, or you quit Overnight, your Mac goes back to its
+                usual sleep settings and the permission is gone. The next night, it asks again.
               </p>
               <p>On a work Mac, ask your IT team first. Some don't allow this.</p>
             </div>
@@ -335,7 +370,7 @@
           <ul class="plain-list">
             <li>Delete your files.</li>
             <li>Send what you're working on anywhere. Its alerts only say what happened.</li>
-            <li>Keep your Mac awake when the battery is nearly empty or the Mac is too warm.</li>
+            <li>Keep your Mac awake until the battery is empty.</li>
             <li>Leave special permissions in place after the night ends.</li>
           </ul>
         </div>
@@ -348,7 +383,7 @@
         </header>
         <div class="column">
           <p class="lead">
-            Overnight keeps an eye on your Mac all night. It lets the Mac go to sleep as soon as one of these
+            Overnight keeps an eye on your Mac all night. It lets the Mac go to sleep when one of these
             happens.
           </p>
           <ul class="watch art">
@@ -362,8 +397,8 @@
                 </g>
               </svg>
               <div>
-                <h3>Claude is done</h3>
-                <p>Claude has finished, or it's asking you something. Nothing is left for the Mac to stay up for.</p>
+                <h3>Your agents are done</h3>
+                <p>They've all finished, or they're waiting for you. Nothing is left for the Mac to stay up for.</p>
               </div>
             </li>
             <li>
@@ -416,9 +451,10 @@
             </li>
           </ul>
           <p>
-            Overnight tells you when this happens. If you'd rather keep the Mac awake all night, whatever Claude
-            is doing, click the moon and choose <span class="ui">All night</span> instead of
-            <span class="ui">While Claude works</span>.
+            Overnight tells you when the battery, the heat or your stop time ends the night, and when work that took 5
+            minutes or more is done. If you'd rather keep the Mac awake all night, whatever your agents are doing,
+            click the moon and choose <span class="ui">All night</span> instead of
+            <span class="ui">While agents work</span>.
           </p>
 
           <div class="with-art art" id="phone-alerts">
@@ -430,9 +466,12 @@
               </p>
               <ol class="numbered">
                 <li>Install the ntfy app from the App Store or Google Play.</li>
-                <li>Click the moon on your Mac and turn on <span class="ui">Send alerts to my phone</span>.</li>
-                <li>Press <span class="ui">Copy topic name</span>. In the ntfy app, tap + and paste it.</li>
-                <li>Press <span class="ui">Send a test alert</span>. Your phone should buzz.</li>
+                <li>
+                  Click the moon on your Mac, then the gear. Under <span class="ui">Notifications</span>, turn on
+                  <span class="ui">Send alerts to my phone</span>.
+                </li>
+                <li>Press <span class="ui">Copy Topic Name</span>. In the ntfy app, tap + and paste it.</li>
+                <li>Press <span class="ui">Send a Test Alert</span>. Your phone should buzz.</li>
               </ol>
             </div>
             <svg class="window-art" viewBox="0 0 240 240" aria-hidden="true" focusable="false">
@@ -457,33 +496,41 @@
             </svg>
           </div>
           <p>
-            Alerts only say what happened, such as Claude asking you something or the battery running low. They never say
-            what Claude was working on. Anyone who knows your topic name could read them, so keep the random
-            name Overnight picks.
+            Alerts only say what happened, such as an agent asking you something or the battery running low. They never
+            say what it was working on. Anyone who knows your topic name could read them, so keep the random name
+            Overnight picks.
           </p>
-          <p>Alerts only go to your phone while you're away: when the lid is closed, or nobody has used the Mac for 5 minutes.</p>
           <p>
-            You choose which alerts you get under <span class="ui">Notifications</span>, at the bottom of the
-            popover. Each one can go to your Mac, your phone, both or neither.
+            Unless you change it, alerts only go to your phone while you're away: when the lid is closed, or nobody has
+            used the Mac for 5 minutes.
+          </p>
+          <p>
+            You choose which alerts you get in the same place. Each one can go to your Mac, your phone, both or
+            neither.
           </p>
         </div>
       </section>
 
       <section class="chapter" id="reset" data-time="2 AM" data-name="Usage limits" data-phase="rose">
         <header class="opener">
-          <h2>If Claude hits its usage limit</h2>
+          <h2>If an agent hits its usage limit</h2>
           <p class="clock" aria-hidden="true">2 AM</p>
         </header>
         <div class="column">
           <div class="with-art art">
             <div>
               <p>
-                Claude has usage limits. When it reaches one, it pauses until the limit resets, sometimes in the
-                middle of the night.
+                Agents have usage limits. When one is reached, the agent can't go on until the limit resets, sometimes
+                in the middle of the night.
               </p>
               <p>
-                When the limit resets, Claude carries on by itself. Overnight doesn't keep your Mac awake while
-                Claude waits: a paused session isn't working, so the Mac can sleep.
+                Claude can carry on by itself after the reset, as long as the Mac is awake. A paused session isn't
+                working, so in <span class="ui">While agents work</span> your Mac can sleep in the meantime. Choose
+                <span class="ui">All night</span> if you want it to stay up for the reset.
+              </p>
+              <p>
+                Codex and Grok Build in the terminal don't carry on by themselves. Overnight tells you when they've
+                stopped. Once the limit has reset, open the session and type "continue".
               </p>
             </div>
             <svg class="window-art" viewBox="0 0 240 240" aria-hidden="true" focusable="false">
@@ -511,12 +558,13 @@
           <h3>Make sure Claude continues by itself</h3>
           <p>
             In the Claude app, when the usage-limit message appears, tick
-            <span class="ui">Auto-continue when limits reset</span>. If you use Claude Code in Terminal, Overnight shows
-            a short message you can copy into Claude so it checks this for you.
+            <span class="ui">Auto-continue when limits reset</span>. If you use Claude Code in Terminal, open
+            Overnight's Settings, go to <span class="ui">Agents</span> and press
+            <span class="ui">Copy Prompt</span>. Paste it into Claude, and Claude checks this for you.
           </p>
           <p>
-            If Claude still hasn't continued 10 minutes after the reset, Overnight lets you know. In the morning it
-            shows which sessions need you: open each one and type "continue".
+            If your Mac is awake and Claude still hasn't continued 10 minutes after the reset, Overnight lets you know.
+            Open the session and type "continue".
           </p>
         </div>
       </section>
@@ -530,12 +578,17 @@
           <div class="with-art art">
             <div>
               <p>
-                Click the moon to see how the night went: how long Claude worked, how long your Mac stayed awake
-                and how much battery it used.
+                Click the moon to see how the night went: how long your agents worked, how long Overnight kept your Mac
+                awake and how much battery it used.
               </p>
               <p>
-                If a session stopped and needs you, Overnight says which one and what to do. It also warns you when
-                your disk is getting full, and can ask Claude to tidy up while you watch.
+                If an agent is waiting for you, its session is at the top of the list. Click it to go there. The
+                <span class="ui">Log</span> tab in Settings lists everything that happened, with the times.
+              </p>
+              <p>
+                Overnight also warns you when your disk is getting full. Under <span class="ui">Storage</span> in
+                Settings, <span class="ui">Ask Claude to Clean Up</span> opens Claude Code with that request, and you
+                can watch it work.
               </p>
             </div>
             <svg class="window-art" viewBox="0 0 240 240" aria-hidden="true" focusable="false">
@@ -594,6 +647,7 @@
             <li><a href="https://github.com/dienp/overnight/releases/latest/download/Overnight-macos.zip">Download Overnight</a>. It's free.</li>
             <li>Open the zip in your Downloads folder, then drag Overnight into Applications.</li>
             <li>Open Overnight from Applications.</li>
+            <li><a href="#connect">Connect your agents</a>.</li>
           </ol>
           <p class="note">
             <span data-version>The latest version</span> needs macOS 12 or later and works on any Mac, with Apple
@@ -613,16 +667,25 @@
             Overnight opens by itself when you log in. When a new version is out, it tells you and shows an
             <span class="ui">Update</span> button. Nothing changes until you click it, unless you turn on
             <span class="ui">Install updates automatically</span>: then it updates by itself once it isn't keeping
-            the Mac awake. Both are under <span class="ui">Overnight</span> at the bottom of the popover.
+            the Mac awake. You can change both in Settings, under <span class="ui">General</span>.
+          </p>
+          <p>
+            If you used an older version that worked without connecting anything,
+            <a href="#connect">connect your agents</a> once after the update.
           </p>
 
           <h2 class="plain" id="questions">Questions</h2>
           <div class="faq">
-            <h3>Which Claude does it work with?</h3>
+            <h3>Which agents does it work with?</h3>
             <p>
-              Claude Code, in the Code tab of the Claude desktop app or in Terminal. Codex, in the Codex app or in
-              Terminal, and Cursor's agent count too: their sessions show in the same list and keep the Mac awake
-              while they work.
+              Claude Code, in the Claude app or in Terminal. Codex, in its app or in Terminal. Grok Build, in the
+              terminal or in its app. Cursor works too, through the same connection as the Grok Build app.
+            </p>
+            <h3>Can Overnight read what I'm working on?</h3>
+            <p>
+              Agents never send it your prompts or their replies. When a Claude or Codex session goes quiet, Overnight
+              looks at the end of its session file on your Mac to see whether it's still working. It keeps none of the
+              conversation, and sends none of it anywhere.
             </p>
             <h3>How do I stop it?</h3>
             <p>
@@ -631,24 +694,34 @@
             </p>
             <h3>Can I sleep the Mac without stopping Overnight?</h3>
             <p>
-              Yes. Press <span class="ui">Sleep now</span> under the main button, or choose it in Overnight's menu. The
+              Yes. Press <span class="ui">Sleep now</span> under the main button, or right-click the moon and choose
+              <span class="ui">Sleep Now</span>. The
               Mac goes to sleep, and when you open the lid and use it again, Overnight keeps it awake for the rest of
               the night as before.
             </p>
             <h3>Does it use much battery?</h3>
             <p>
               Overnight itself uses almost nothing. Keeping a Mac awake does use battery, so plug it in for a long
-              night. On battery, Overnight lets the Mac sleep at 10%.
+              night. On battery, Overnight lets the Mac sleep below 10%. You can change that in Settings.
+            </p>
+            <h3 id="remove">How do I remove it?</h3>
+            <p>
+              In Settings, under <span class="ui">Agents</span>, press <span class="ui">Disconnect</span> next to each
+              connected agent. Under <span class="ui">General</span>, turn off <span class="ui">Open at login</span>.
+              Then right-click the moon, choose <span class="ui">Quit Overnight</span>, and move Overnight from
+              Applications to the Trash. A small program stays behind in a hidden folder, for agents that were still
+              open. It does no harm.
+              <a href="https://github.com/dienp/overnight#uninstall">How to remove everything</a>.
             </p>
             <h3>Something went wrong</h3>
             <p>
-              Choose <span class="ui">Report a Problem</span> in Overnight's menu, or
+              Right-click the moon and choose <span class="ui">Report a Problem…</span>, or
               <a href="https://github.com/dienp/overnight/issues/new">tell us on GitHub</a>.
             </p>
             <h3>I'm a developer. How does it work?</h3>
             <p>
               <a href="https://github.com/dienp/overnight/blob/main/ARCHITECTURE.md">How Overnight works</a> explains
-              how it keeps the lid closed and how it tells when Claude is working.
+              how it keeps the lid closed and how it knows when your agents are working.
               <a href="https://github.com/dienp/overnight/blob/main/CONTRIBUTING.md">Contributing</a> explains how to
               build it yourself.
             </p>

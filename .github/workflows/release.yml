@@ -25,11 +25,18 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+# With pipefail, unlike the default.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   release:
     if: ${{ !contains(github.event.head_commit.message, '[skip release]') }}
-    runs-on: macos-latest
+    # Pinned with its Xcode, so a new image can't change what ships.
+    runs-on: macos-26
     env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       # True once the Apple signing secrets are set (see CONTRIBUTING.md).
       # Until then the app is ad-hoc signed and isn't notarized.
       NOTARIZE: ${{ secrets.APPLE_CERTIFICATE != '' }}
@@ -39,85 +46,117 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install Rust for both Mac architectures
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-
-      - run: npm ci
-
       - name: Work out the version
         id: version
-        run: node scripts/release-version.mjs
+        run: scripts/release-version.sh
+
+      - name: Build the tests
+        run: xcrun swift build --build-tests
 
       - name: Test
         run: |
-          cargo test --manifest-path src-tauri/Cargo.toml
-          sh scripts/test-helper.sh
+          xcrun swift test --skip-build >swift.log 2>&1 & swift=$!
+          sh scripts/test-helper.sh >helper.log 2>&1 & helper=$!
+          sh scripts/test-hook.sh >hook.log 2>&1 & hook=$!
+          failed=0
+          wait $swift || failed=1
+          wait $helper || failed=1
+          wait $hook || failed=1
+          cat swift.log helper.log hook.log
+          exit $failed
 
-      # The key signs Overnight.app.tar.gz, which the app's updater checks
-      # against the public key in tauri.conf.json before installing it.
-      - name: Build the universal app
-        if: env.NOTARIZE != 'true'
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npm run tauri -- build --target universal-apple-darwin --bundles app
-
-      # Tauri imports the certificate into a temporary keychain, signs the app
-      # with it, sends it to Apple to notarize and staples the ticket, then
-      # makes the updater archive from the notarized app. A missing secret
-      # fails the build instead of shipping an app that isn't notarized.
-      - name: Build, sign and notarize the universal app
+      # Any other kind of certificate fails here: Apple only notarizes apps
+      # signed with a Developer ID. The keychain goes away with the runner.
+      - name: Import the certificate
         if: env.NOTARIZE == 'true'
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          # Overrides the ad-hoc "-" in tauri.conf.json. Tauri checks that the
-          # certificate's name contains it, so any other kind of certificate
-          # fails the build.
-          APPLE_SIGNING_IDENTITY: Developer ID Application
+        run: |
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(uuidgen)
+          base64 -d <<<"$APPLE_CERTIFICATE" >"$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -f pkcs12 -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/ && !n++ {print $2}')
+          if [ -z "$identity" ]; then
+            echo "::error::APPLE_CERTIFICATE doesn't hold a valid Developer ID Application certificate."
+            exit 1
+          fi
+          echo "SIGN_IDENTITY=$identity" >>"$GITHUB_ENV"
+
+      - name: Build the universal app
+        run: scripts/build-app.sh --universal
+
+      # A missing or wrong secret fails the release instead of shipping an app
+      # that isn't notarized.
+      - name: Notarize
+        if: env.NOTARIZE == 'true'
+        env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npm run tauri -- build --target universal-apple-darwin --bundles app
+        run: |
+          : "${APPLE_ID:?is not set}" "${APPLE_PASSWORD:?is not set}" "${APPLE_TEAM_ID:?is not set}"
+          account=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          ditto -c -k --keepParent build/Overnight.app "$RUNNER_TEMP/notarize.zip"
+          # Also exits with 0 when Apple turns the app down.
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" "${account[@]}" --wait --timeout 30m --output-format json | tee notarize.json
+          if [ "$(jq -r .status notarize.json)" != Accepted ]; then
+            xcrun notarytool log "$(jq -r .id notarize.json)" "${account[@]}" || true
+            echo "::error::Apple didn't notarize the app."
+            exit 1
+          fi
+          xcrun stapler staple build/Overnight.app
+          xcrun stapler validate build/Overnight.app
+          spctl --assess --type execute --verbose build/Overnight.app
 
+      # The key signs Overnight.app.tar.gz, which the app's updater checks
+      # against the public key in Updater.swift before installing it.
       - name: Package
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          bundle=src-tauri/target/universal-apple-darwin/release/bundle/macos
-          app="$bundle/Overnight.app"
+          app=build/Overnight.app
           codesign --verify --deep --strict "$app"
-          if [ "$NOTARIZE" = true ]; then
-            xcrun stapler validate "$app"
-            spctl --assess --type execute --verbose "$app"
-          fi
-          lipo -archs "$app/Contents/MacOS/overnight"
+          lipo "$app/Contents/MacOS/overnight" -verify_arch arm64 x86_64
           ditto -c -k --keepParent "$app" Overnight-macos.zip
+          # Versions up to 0.1.12 update with Tauri's updater, which drops the
+          # first folder of every path: each entry has to start with
+          # Overnight.app/, with no ._ files for extended attributes.
+          COPYFILE_DISABLE=1 tar --format ustar --no-xattrs --uid 0 --gid 0 -czf Overnight.app.tar.gz -C build Overnight.app
+          # Signs the version too, so an old archive can't pass for a new one.
+          npx --yes @tauri-apps/cli@2.13.1 signer sign --app-version "$VERSION" Overnight.app.tar.gz
           # What the app's updater reads from releases/latest. The app is
           # universal, so both Mac architectures get the same archive.
-          cp "$bundle/Overnight.app.tar.gz" .
           url="https://github.com/${{ github.repository }}/releases/download/v$VERSION/Overnight.app.tar.gz"
           jq -n \
             --arg version "$VERSION" \
             --arg notes "https://github.com/${{ github.repository }}/releases/tag/v$VERSION" \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --arg url "$url" \
-            --arg sig "$(cat "$bundle/Overnight.app.tar.gz.sig")" \
+            --arg sig "$(cat Overnight.app.tar.gz.sig)" \
             '{version: $version, notes: $notes, pub_date: $date, platforms: {
               "darwin-aarch64": {url: $url, signature: $sig},
               "darwin-x86_64": {url: $url, signature: $sig}}}' > latest.json
           cat latest.json
+
+      # Installs what's about to be published the way the app would. With the
+      # wrong key, say, nobody could install this update or any after it.
+      - name: Rehearse the update
+        env:
+          OVERNIGHT_TEST_RELEASE: ${{ github.workspace }}
+        run: |
+          xcrun swift test --skip-build --filter testReleaseInFolder 2>&1 | tee rehearsal.log
+          # A test that was skipped or not found passes too.
+          grep -q "testReleaseInFolder.*passed" rehearsal.log
 
       - name: Commit the version and tag it
         id: tag
