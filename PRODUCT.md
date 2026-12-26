@@ -18,32 +18,32 @@ Overnight is meant for public release, so copy and flows must not assume the rea
 
 Close the lid. Your agents keep working.
 
-Overnight keeps a MacBook awake with the lid closed while agents work, then lets it sleep again when the work is done, the battery runs low, the Mac runs hot, or the stop time comes.
+Overnight keeps a MacBook awake with the lid closed while agents work, then lets it sleep again when the work is done, the battery runs low, the Mac gets too hot, or the stop time comes.
 
 A good night: the agents finish; the Mac sleeps once nothing is left to do; the battery and temperature stay within the user's limits; and the morning summary says what happened. If an agent stopped or needs the user, Overnight says so and says what to do.
 
 ## Positioning
 
-Overnight knows what the agents are doing because they tell it, through their own lifecycle hooks. It holds the Mac awake while a session works, and lets go when every session is done, waiting for the user, paused or stopped. It treats every agent the same way and favors none. It does this with one admin password per night and nothing installed system-wide.
+Overnight knows what the agents are doing because they tell it, through their own lifecycle hooks. It holds the Mac awake while a session works, and lets go when every session is done, waiting for the user, paused or stopped. It treats every agent the same way. Codex, Grok Build and Cursor are marked **Experimental**, because support for them is newer and less tested than for Claude Code. It does this with one admin password per night and nothing installed system-wide.
 
 ## Operating Context
 
 - Used twice a day: in the evening before closing the lid (turn it on, check the settings), and in the morning (read the summary, answer sessions that wait).
 - Lives in the menu bar with no Dock icon. A left click opens the popover, 340 points wide and as tall as its content, which closes when you click elsewhere. A right click opens the menu. Everything that's set once is in the Settings window.
 - The user connects each agent once, in Settings › Agents. Codex also asks them to trust the hook.
-- Usage limits stop sessions until a reset time. Only Claude Code goes on by itself after the reset, and only if auto-continue is on.
+- Usage limits stop sessions until a reset time. Only Claude Code goes on by itself after the reset, and only if auto-continue is on. Overnight checks that by itself.
 - Uses macOS notifications for anything the user should know while away from the popover.
 
 ## Capabilities and Constraints
 
 Capabilities today:
 - Keep awake with the lid closed, in two modes: **While agents work** and **All night**. Each has an optional **Stop at** time.
-- Guards: battery (sleep below 10% by default), heat, and stop time. The root helper also has its own failsafe at 8% battery.
+- Guards: battery (sleep below 10% by default), heat (sleep at 45 °C by default, from 38 to 55 °C or no limit), and stop time. The popover shows both readings next to their limits. Heat is measured at the battery, because that's the part it harms. The root helper also has its own failsafe at 8% battery.
 - Connections for Claude Code, Codex, Grok Build in the terminal, and the Grok Build app together with Cursor. The last one reports starts, ends and errors of turns, but not questions or approvals.
 - With no agent connected, Overnight can only stay awake until the stop time or until the user stops it. The popover says so and offers a **Connect…** button. With some connected, it points out one that's on the Mac but isn't, until the user connects it or says they don't use it.
 - A session list, up to six, with what needs the user first. Clicking one brings its app to the front.
-- Usage limits: a paused session counts as not working, so in While agents work the Mac doesn't stay up for a reset. Overnight says so if Claude didn't continue, and offers a prompt that checks Claude's own settings.
-- Notifications: nine kinds, each with its own Mac and Phone switch, all on by default.
+- Usage limits: a paused session counts as not working, so in While agents work the Mac doesn't stay up for a reset. Overnight says so if Claude didn't continue. While Claude is connected, it checks whether auto-continue is on, and only if it isn't does it offer a prompt that has Claude fix it. Without Claude connected it says nothing about it.
+- Notifications: nine kinds, each with its own Mac and Phone switch, all on by default. With many sessions they stay few: at the Mac, questions only show as a number next to the moon. While the user is away, one notification sums up all sessions, at once and then after 10, 30 and every 60 minutes if there's news, and once more before the Mac sleeps. A new one takes the place of the last.
 - Morning summary: the top of the popover shows the last run for up to 16 hours after it ended: its times, how it ended, how long agents worked, how long the Mac was held awake, and the battery change.
 - Outside changes: if something else turns sleep back on mid-hold, the helper puts the hold back within about 30 seconds and the user is told. If something turns sleep off outside a run, the user is told the guards aren't watching.
 - Storage: a free-space warning, a measure of common space hogs, and **Ask Claude to Clean Up**, which opens Claude Code in Terminal. This part works with Claude Code only.
@@ -57,7 +57,7 @@ Binding constraints (confirmed):
 - **Changes an agent's settings only on the user's click**, keeps the rest of the file as it is, saves a copy first, and can take its hooks out again.
 - **Never stores prompts or replies.** The hook drops them as it reads. Notifications never name a session or project.
 - **Never holds an agent up.** The hook takes about 2 ms and can't block a turn.
-- **Stays light.** Nothing polls. Running all night costs next to nothing, and views exist only while they're on screen.
+- **Stays light.** Nothing polls, and animations run in the window server. Running all night costs next to nothing, and views exist only while they're on screen.
 - **macOS only.**
 - **The Mac's safety comes first.** When goals conflict, the battery and heat guards win, even if an agent is mid-task.
 
@@ -87,7 +87,7 @@ Open decisions:
 ## Evidence on Hand
 
 - On the author's Mac, across 101 usage-limit stops, Claude continued by itself 4 times; the user restarted 68 by hand, and 29 never continued. This is the problem the usage-limit features address. Analysed from local transcripts, October 2026.
-- Resource use on the author's Mac (Apple silicon, macOS 26), December 2026: the app is about 2 MB on disk with Apple silicon and Intel together, where version 0.1 was 14 MB. Idle memory is about 10 MB, where it was 31 to 33 MB, 21 to 24 MB once the popover has been opened, and 30 to 36 MB once Settings has. Idle CPU is next to nothing, where 0.1 used about 0.7% of a core all day. The hook takes about 2 ms per event, and the root helper uses about 1.5 MB.
+- Resource use on the author's Mac (Apple silicon, macOS 26), December 2026: the app is about 2 MB on disk with Apple silicon and Intel together, where version 0.1 was 14 MB. Idle memory is about 10 MB, where it was 31 to 33 MB, 20 to 24 MB once the popover has been opened, and 34 to 41 MB once every Settings tab has. Idle CPU is next to nothing, where 0.1 used about 0.7% of a core all day. The hook takes about 2 ms per event, and the root helper uses about 1.5 MB.
 - Subscribing by QR code doesn't work on iPhone. On 30 October 2026, the author scanned QR codes of `ntfy://ntfy.sh/<topic>` (with and without `?display=`) with the iPhone Camera. The Camera read both and said "No usable data found", meaning no iPhone app handles `ntfy://` links. ntfy documents these links for its Android app only. Subscribing on iPhone stays **Copy Topic Name** plus Universal Clipboard.
 - No users, testimonials, reviews or press exist. Do not invent any.
 

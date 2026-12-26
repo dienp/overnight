@@ -427,7 +427,10 @@
               </svg>
               <div>
                 <h3>The Mac gets too warm</h3>
-                <p>If macOS says it's running hot, it sleeps to cool down. Leave it somewhere airy, not in a bag.</p>
+                <p>
+                  At 45 °C by default, measured at the battery, it sleeps to cool down. Leave it somewhere airy, not in
+                  a bag.
+                </p>
               </div>
             </li>
             <li>
@@ -450,6 +453,9 @@
               </div>
             </li>
           </ul>
+          <p>
+            Click the moon to see the battery and the heat next to their limits. Click either one to change its limit.
+          </p>
           <p>
             Overnight tells you when the battery, the heat or your stop time ends the night, and when work that took 5
             minutes or more is done. If you'd rather keep the Mac awake all night, whatever your agents are doing,
@@ -499,6 +505,11 @@
             Alerts only say what happened, such as an agent asking you something or the battery running low. They never
             say what it was working on. Anyone who knows your topic name could read them, so keep the random name
             Overnight picks.
+          </p>
+          <p>
+            If you run many sessions, you won't get an alert for each. The first comes at once. After that, one alert
+            sums up all of them, less and less often, and once more before the Mac sleeps. While you're at the Mac,
+            questions only show as a number next to the moon.
           </p>
           <p>
             Unless you change it, alerts only go to your phone while you're away: when the lid is closed, or nobody has
@@ -558,9 +569,9 @@
           <h3>Make sure Claude continues by itself</h3>
           <p>
             In the Claude app, when the usage-limit message appears, tick
-            <span class="ui">Auto-continue when limits reset</span>. If you use Claude Code in Terminal, open
-            Overnight's Settings, go to <span class="ui">Agents</span> and press
-            <span class="ui">Copy Prompt</span>. Paste it into Claude, and Claude checks this for you.
+            <span class="ui">Auto-continue when limits reset</span>. If you use Claude Code in Terminal, it's on unless
+            someone turned it off. Overnight checks that for you. If it's off, click the moon and press
+            <span class="ui">Copy prompt</span>. Paste it into Claude, and Claude sets it up.
           </p>
           <p>
             If your Mac is awake and Claude still hasn't continued 10 minutes after the reset, Overnight lets you know.
@@ -679,7 +690,9 @@
             <h3>Which agents does it work with?</h3>
             <p>
               Claude Code, in the Claude app or in Terminal. Codex, in its app or in Terminal. Grok Build, in the
-              terminal or in its app. Cursor works too, through the same connection as the Grok Build app.
+              terminal or in its app. Cursor works too, through the same connection as the Grok Build app. All but Claude
+              Code are marked <span class="ui">Experimental</span>: support for them is newer, and now and then a
+              session may show the wrong state.
             </p>
             <h3>Can Overnight read what I'm working on?</h3>
             <p>

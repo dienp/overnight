@@ -6,11 +6,15 @@ public struct World {
     public var clocks: () -> (awake: TimeInterval, all: TimeInterval) = Mac.clocks
     public var power: () -> Power = Mac.power
     public var thermal: () -> ProcessInfo.ThermalState = { ProcessInfo.processInfo.thermalState }
+    /// How hot the Mac is, in °C.
+    public var heat: () -> Double? = Mac.temperature
     public var lidClosed: () -> Bool? = Mac.lidClosed
     /// The Mac is in use with its lid closed.
     public var desk: () -> Bool = Mac.desk
     public var sleepDisabled: () -> Bool = Mac.sleepDisabled
     public var userActive: () -> Bool = Mac.userActive
+    /// Seconds since the last key press or mouse move.
+    public var inputIdle: () -> TimeInterval? = Mac.inputIdle
     public var disk: () -> (free: Int64, total: Int64) = Mac.disk
     /// Creates or removes the file the helper holds by.
     public var setHold: (Bool) -> Void = { _ in }
@@ -20,6 +24,8 @@ public struct World {
     public var sleep: () -> Void = {}
     public var log: (String, String, Int?) -> Void = { _, _, _ in }
     public var notify: (Alert, String, String) -> Void = { _, _, _ in }
+    /// Takes back what was said about the sessions: it's no longer true.
+    public var withdraw: () -> Void = {}
     public init() {}
 }
 
@@ -38,6 +44,12 @@ public final class Engine {
     /// The same error again within this isn't news.
     static let sameFor: TimeInterval = 15 * 60
     static let batteryLogEvery: TimeInterval = 30 * 60
+    /// No key press or mouse move for this long counts as away.
+    static let awayAfter: TimeInterval = 5 * 60
+    /// While you're away, how long after one notification about the sessions
+    /// the next one waits. It gets longer, because if the first few didn't
+    /// bring you back, more won't. Everything in between goes into the next.
+    static let gaps: [TimeInterval] = [10 * 60, 30 * 60, 60 * 60]
     static let mismatch = "macOS still reports normal sleep, so closing the lid would sleep the Mac. "
         + "Press Let it sleep, then Keep awake tonight again."
 
@@ -72,6 +84,16 @@ public final class Engine {
     private var workedBy: Set<String> = []
     /// The sessions that were working at the last look, or when the last work ended.
     private var holders: Set<String> = []
+    /// The sessions that asked something you haven't been told about.
+    private var untold: Set<String> = []
+    /// Who finished everything, until you've been told.
+    private var finished: Set<String>?
+    private var toldAt = Date.distantPast
+    /// Notifications since you were last at the Mac.
+    private var tellings = 0
+    /// The last one said that sessions wait for you.
+    private var saidAsking = false
+    private var warmth: (celsius: Double?, at: Date) = (nil, .distantPast)
     private var lid: Bool?
     private var onAC: Bool?
     private var batteryLogged = Date.distantPast
@@ -195,14 +217,15 @@ public final class Engine {
         sessions.forget(before: now - 12 * 3600)
         activity(now)
         announceLimit(now)
-        if !asking.isEmpty { announce(asking) }
+        untold.formUnion(asking.map(\.id))
         // Work that ended in a question or a limit has its own note, so "done" would be wrong.
         if !working, worked > 0, sessions.all.contains(where: { Self.stuck($0) && holders.contains($0.id) }) { worked = 0 }
 
         if armed {
             if let (alert, reason) = tripped(now) {
                 // In this order: the Mac may sleep as soon as it's let go.
-                world.notify(alert, "Overnight let the Mac sleep again", reason)
+                world.notify(alert, "Overnight let the Mac sleep again", reason + leftBehind)
+                (untold, finished) = ([], nil)
                 end("guard", reason)
             } else {
                 let grace = armedAt! + sessions.idleAfter
@@ -215,7 +238,7 @@ public final class Engine {
                     world.log(hold ? "hold_on" : "hold_off", hold ? "Holding: the lid can close" : "Released: the Mac can sleep", power.percent)
                 }
                 if now >= batteryLogged + Self.batteryLogEvery {
-                    if let p = power.percent { world.log("battery", "Battery \(p)%", p) }
+                    if let p = power.percent { world.log("battery", "Battery \(p)%" + (heat.map { ", \(Mac.degrees($0))" } ?? ""), p) }
                     batteryLogged = now
                 }
                 by(stopsAt)
@@ -223,12 +246,16 @@ public final class Engine {
                 if now < rest { by(rest) }
                 by(batteryLogged + Self.batteryLogEvery)
                 if pause != nil { by(now + 15) }
+                // A closed Mac warms by about a degree a minute at worst. The
+                // further from the limit, the longer the next look can wait.
+                if hold, settings.thermalGuard, let t = heat { by(now + min(max((Double(settings.heatLimit) - t) * 30, 60), 600)) }
             }
         }
         if !working, worked > 0 {
             if now >= workEnded + Self.doneAfter { done() } else { by(workEnded + Self.doneAfter) }
         }
 
+        tell(now, by)
         checkSetting(now, by)
         by(sessions.nextCheck)
         by(now + 3600) // disk space, and sleep turned off by something else
@@ -268,6 +295,7 @@ public final class Engine {
                 workedBy = workingNames
             }
             worked = 0
+            finished = nil
             world.log("claude_active", "\(who(workedBy)) working", nil)
         } else {
             workEnded = now
@@ -277,15 +305,12 @@ public final class Engine {
     }
 
     private func done() {
-        let sleeps = armed && settings.mode == .agents && now(isPast: armedAt! + sessions.idleAfter)
         // Quick replies you're watching aren't worth a notification.
         if worked >= Self.doneAfterWork {
             // An agent whose only sessions wait for you isn't done.
             let stuck = Set(sessions.all.lazy.filter(Self.stuck).map(\.name))
             let names = workedBy.subtracting(stuck.subtracting(sessions.all.lazy.filter { !Self.stuck($0) }.map(\.name)))
-            world.notify(.done, "\(who(names.isEmpty ? workedBy : names)) done",
-                         (sleeps ? "Nothing is left running, so the Mac can sleep now." : "Nothing is left running.")
-                             + (!sessions.all.contains { $0.asks || $0.activity == .stopped } ? "" : " Another session still needs you."))
+            finished = names.isEmpty ? workedBy : names
         }
         worked = 0
     }
@@ -302,14 +327,20 @@ public final class Engine {
             return (.guardTripped, "The battery dropped to \(p)%, below your \(settings.batteryFloor)% floor.")
         }
         if settings.thermalGuard {
-            switch world.thermal() {
-            case .serious: return (.guardTripped, "The Mac was running hot.")
-            case .critical: return (.guardTripped, "The Mac was running critically hot.")
-            default: break
+            // Read at most twice a minute, however much the agents report.
+            if now >= warmth.at + 30 || now < warmth.at { warmth = (world.heat(), now) }
+            if let t = heat, t.rounded() >= Double(settings.heatLimit) {
+                return (.guardTripped, "The Mac reached \(Mac.degrees(t)). Your limit is \(Mac.degrees(Double(settings.heatLimit))).")
             }
+            // macOS's own word, which counts for more when there's no reading.
+            let state = world.thermal()
+            if state == .critical || state == .serious && heat == nil { return (.guardTripped, "macOS reported that the Mac was too hot.") }
         }
         return nil
     }
+
+    /// The last reading while the heat limit was watched.
+    private var heat: Double? { settings.thermalGuard ? warmth.celsius : nil }
 
     private func stillPausing() -> Bool {
         guard var p = pause else { return false }
@@ -366,25 +397,97 @@ public final class Engine {
 
     // MARK: Notes
 
-    private func announce(_ asking: [Session]) {
-        let n = asking.count
-        let agents = Set(asking.map(\.name))
-        let approvals = asking.lazy.filter { $0.activity == .approval }.count
-        let (names, many) = list(agents)
-        let title: String, body: String
-        if approvals == n {
-            title = "\(names) \(many ? "need" : "needs") your approval"
-            body = n == 1 ? "A session is waiting for you to allow something. It can't go on until you do."
-                : "\(n) sessions are waiting for you to allow something."
-        } else if approvals == 0 {
-            title = "\(names) \(many ? "are" : "is") asking you something"
-            body = n == 1 ? "A session is waiting for your answer. It can't go on until you reply." : "\(n) sessions are waiting for your answer."
-        } else {
-            title = "\(names) \(many ? "need" : "needs") you"
-            body = "\(n) sessions are waiting for your answer or approval."
+    /// Nobody is at the Mac: its lid is shut, or it has had no input for a while.
+    public var away: Bool { lid == true && !world.desk() || world.inputIdle() ?? 0 >= Self.awayAfter }
+
+    /// The sessions that started waiting for you after `date`.
+    public func waiting(since date: Date) -> Int {
+        sessions.all.reduce(0) { $0 + ($1.since > date && ($1.asks && $1.announced || $1.activity == .stopped) ? 1 : 0) }
+    }
+
+    /// Says what the sessions are up to, all of them in one notification. While
+    /// you're away the first comes at once, and later ones are held back and
+    /// gathered. One always goes out before the Mac sleeps.
+    private func tell(_ now: Date, _ by: (Date?) -> Void) {
+        let asks = sessions.all.filter(\.asks)
+        untold.formIntersection(asks.map(\.id))
+        if saidAsking, asks.isEmpty {
+            saidAsking = false
+            world.withdraw()
         }
-        world.log("claude_asks", title, nil)
-        world.notify(.asks, title, body)
+        if !settings.wants(.asks) { untold = [] }
+        if !settings.wants(.done) { finished = nil }
+        guard !untold.isEmpty || finished != nil else { return }
+        let idle = world.inputIdle() ?? 0, away = away
+        if !away {
+            tellings = 0
+            if settings.asksInMenuBar {
+                // Half an hour at the Mac is long enough to have seen it.
+                let seen = asks.filter { $0.since < now - 30 * 60 }.map(\.id)
+                untold.subtract(seen)
+                // If you leave before you answer, you still hear about it.
+                if !untold.isEmpty { by(now + max(Self.awayAfter - idle, 1)) }
+                if finished == nil { return }
+            }
+        }
+        // With the lid shut the Mac sleeps as soon as it may, and then says nothing.
+        var last = false
+        if armed, holding, settings.mode == .agents, connected, !working, lid == true, !world.desk() {
+            let t = max(armedAt! + sessions.idleAfter, workEnded + Self.linger) - 30
+            last = now >= t
+            if !last { by(t) }
+        }
+        let due = toldAt + Self.gaps[min(tellings, Self.gaps.count - 1)]
+        guard last || now >= due else { return by(due) }
+
+        // What happened since you left, or what's new if you're here.
+        let left = away ? now - idle : now
+        let asked = asks.filter { untold.contains($0.id) || $0.since > left }
+        let quiet = sessions.all.filter { !$0.holds && $0.activity == .idle && $0.since > left }.count
+        let others = sessions.all.filter { s in s.holds && !asked.contains { $0.id == s.id } }.count
+        // At the Mac the questions stay in the menu bar.
+        let quietly = !away && settings.asksInMenuBar
+        if let finished, untold.isEmpty || quietly {
+            let waiting = sessions.all.filter { $0.asks || $0.activity == .stopped }.count
+            world.notify(.done, "\(who(finished)) done", rest(0, quiet > 1 ? quiet : 0)
+                + (waiting == 0 ? "" : waiting == 1 ? " Another session still needs you." : " \(waiting) other sessions still need you."))
+        } else {
+            let (title, body) = Self.words(asked)
+            world.log("claude_asks", title, nil)
+            world.notify(.asks, title, "\(body) \(rest(others, quiet))")
+            saidAsking = true
+        }
+        if !quietly { untold = [] }
+        finished = nil
+        toldAt = now
+        tellings += 1
+    }
+
+    private static func words(_ asking: [Session]) -> (String, String) {
+        let n = asking.count, approvals = asking.lazy.filter { $0.activity == .approval }.count
+        let agents = Dictionary(grouping: asking, by: \.name).map { ($0.key, $0.value.count) }.sorted { ($1.1, $0.0) < ($0.1, $1.0) }
+        if n == 1 {
+            return approvals == 1 ? ("\(agents[0].0) needs your approval", "It can\u{2019}t go on until you allow something.")
+                : ("\(agents[0].0) is asking you something", "It can\u{2019}t go on until you reply.")
+        }
+        let what = approvals == n ? "They wait for your approval." : approvals == 0 ? "They wait for your answer." : "They wait for an answer or approval."
+        return agents.count == 1 ? ("\(n) \(agents[0].0) sessions need you", what)
+            : ("\(n) sessions need you", agents.map { "\($0.0) \($0.1)" }.joined(separator: ", ") + ".")
+    }
+
+    /// "2 others are still working, 4 finished."
+    private func rest(_ others: Int, _ finished: Int) -> String {
+        let done = finished == 0 ? "" : "\(finished) finished"
+        if others > 0 { return "\(others) \(others == 1 ? "other is" : "others are") still working\(done.isEmpty ? "" : ", \(done)")." }
+        let sleeps = armed && settings.mode == .agents && connected && now(isPast: armedAt! + sessions.idleAfter)
+        return (done.isEmpty ? "" : done + ". ") + "Nothing is left running\(sleeps ? ", so the Mac can sleep now" : "")."
+    }
+
+    /// What a run that ends early leaves behind.
+    private var leftBehind: String {
+        let working = sessions.all.filter(\.holds).count, waiting = sessions.all.filter { $0.asks || $0.activity == .stopped }.count
+        let parts = [working == 0 ? nil : "\(working) still working", waiting == 0 ? nil : "\(waiting) waiting for you"].compactMap { $0 }
+        return parts.isEmpty ? "" : " Sessions: \(parts.joined(separator: ", "))."
     }
 
     /// The sessions a limit or an error stopped, as one thing to say.

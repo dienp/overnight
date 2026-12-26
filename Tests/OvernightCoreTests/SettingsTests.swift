@@ -7,6 +7,8 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(s.idleMinutes, 1)
         XCTAssertEqual(s.batteryFloor, 10)
         XCTAssertEqual(s.stopAt, 480)
+        XCTAssertEqual(s.heatLimit, 45)
+        XCTAssertEqual(Settings(json: ["heat_limit": 90]).heatLimit, 60)
         XCTAssertEqual(s.cleanupPrompt, Settings.defaultCleanupPrompt)
         XCTAssertEqual(s.mode, .night)
         XCTAssertTrue(s.checkUpdates)
@@ -18,6 +20,8 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(s.onMac(.done) || s.onPhone(.done))
         XCTAssertTrue(s.onMac(.asks))
         s.setPhone(.disk, false)
+        s.heatLimit = 50
+        s.asksInMenuBar = false
         s.ntfyURL = "https://ntfy.sh/x"
         s.stopAt = 7 * 60 + 5
         XCTAssertEqual(Settings(json: s.json), s)

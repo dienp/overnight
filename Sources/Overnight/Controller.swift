@@ -32,6 +32,8 @@ final class Controller: NSObject, NSApplicationDelegate, UNUserNotificationCente
     /// The password prompt is up, or the helper is starting.
     private(set) var arming = false
     private(set) var statuses: [Agent: Connections.Status] = [:]
+    /// Whether Claude goes on after a usage limit. Looked up when you look.
+    private(set) var autoContinue = Connections.AutoContinue.on
     private(set) var scan: [Storage.Item]?
     private(set) var scannedAt: Date?
     private(set) var scanning = false
@@ -94,11 +96,8 @@ final class Controller: NSObject, NSApplicationDelegate, UNUserNotificationCente
         }
         engine.world.log = { [log] in log.append($0, $1, battery: $2) }
         engine.world.notify = { [unowned self] in note($0, $1, $2) }
-        engine.autoContinue = { [connections] in
-            guard let d = FileManager.default.contents(atPath: connections.file(.claude)),
-                  let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return true }
-            return o["autoContinueAtUsageLimit"] as? Bool ?? true
-        }
+        engine.world.withdraw = { [unowned self] in takeBack(Alert.asks.subject) }
+        engine.autoContinue = { [connections] in connections.autoContinue() == .on }
         helper.stopped = { [unowned self] in
             engine.releasing = arming
             engine.armed ? engine.helperStopped() : engine.tick()
@@ -169,7 +168,10 @@ final class Controller: NSObject, NSApplicationDelegate, UNUserNotificationCente
             notify_cancel(t)
             percentToken = nil
         }
-        let wait = max(0.1, min(engine.next, updates.next).timeIntervalSinceNow)
+        var due = min(engine.next, updates.next)
+        // The temperature and the moon move while someone looks at them.
+        if menuBar.isOpen || settingsWindow?.live == true { due = min(due, Date() + 30) }
+        let wait = max(0.1, due.timeIntervalSinceNow)
         // Wall time, so a deadline that passes during sleep is due on waking.
         // The longer the wait, the more macOS may shift it to join another wake.
         timer.schedule(wallDeadline: .now() + wait, leeway: .milliseconds(Int(min(wait * 100, 60_000))))
@@ -272,6 +274,7 @@ final class Controller: NSObject, NSApplicationDelegate, UNUserNotificationCente
     func readStatuses() {
         for a in Agent.allCases { statuses[a] = connections.status(a) }
         engine.connected = statuses.values.contains(.on)
+        autoContinue = statuses[.claude] == .on ? connections.autoContinue(Running.claude(connections.claudeFolder).versions) : .on
     }
 
     private func adoptRunning() {
@@ -324,10 +327,10 @@ final class Controller: NSObject, NSApplicationDelegate, UNUserNotificationCente
 
     private func note(_ alert: Alert, _ title: String, _ body: String) {
         let s = engine.settings
-        if s.onMac(alert) { show(title, body) }
-        guard s.phoneAlerts, !s.ntfyURL.isEmpty, s.onPhone(alert), !s.phoneOnlyWhenAway || Phone.away() else { return }
+        if s.onMac(alert) { show(title, body, about: alert.subject) }
+        guard s.phoneAlerts, !s.ntfyURL.isEmpty, s.onPhone(alert), !s.phoneOnlyWhenAway || engine.away else { return }
         sending += 1
-        Phone.send(s.ntfyURL, title, body) { [self] failure in
+        Phone.send(s.ntfyURL, title, body, about: alert.subject) { [self] failure in
             sending -= 1
             if sending == 0, let next = afterSending {
                 afterSending = nil
@@ -337,17 +340,21 @@ final class Controller: NSObject, NSApplicationDelegate, UNUserNotificationCente
         }
     }
 
-    func show(_ title: String, _ body: String) {
+    /// Takes the place of an earlier one about the same thing, so a night leaves
+    /// a few notifications and not a pile.
+    func show(_ title: String, _ body: String, about: String = "overnight") {
         guard let center else { return }
         center.delegate = self
         let c = UNMutableNotificationContent()
         c.title = title
         c.body = body
-        center.add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+        center.add(UNNotificationRequest(identifier: about, content: c, trigger: nil))
     }
 
+    func takeBack(_ about: String) { center?.removeDeliveredNotifications(withIdentifiers: [about]) }
+
     func userNotificationCenter(_: UNUserNotificationCenter, willPresent _: UNNotification,
-                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done(.banner) }
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([.banner, .list]) }
 
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive _: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
         DispatchQueue.main.async { self.menuBar.open() }

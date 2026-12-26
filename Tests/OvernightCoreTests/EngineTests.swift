@@ -7,6 +7,10 @@ final class EngineTests: XCTestCase {
     private var asleep: TimeInterval = 0
     private var power = Power(onAC: true, percent: 90)
     private var thermal = ProcessInfo.ThermalState.nominal
+    private var heat: Double? = 36
+    /// When someone last touched the Mac. Long gone, unless a test says so.
+    private var input = Date.distantPast
+    private var withdrawn = 0
     private var lid: Bool? = false
     private var user = true
     private var desk = false
@@ -26,6 +30,9 @@ final class EngineTests: XCTestCase {
         w.clocks = { [unowned self] in (now.timeIntervalSince(t0) - asleep, now.timeIntervalSince(t0)) }
         w.power = { [unowned self] in power }
         w.thermal = { [unowned self] in thermal }
+        w.heat = { [unowned self] in heat }
+        w.inputIdle = { [unowned self] in now.timeIntervalSince(input) }
+        w.withdraw = { [unowned self] in withdrawn += 1 }
         w.lidClosed = { [unowned self] in lid }
         w.desk = { [unowned self] in desk }
         w.sleepDisabled = { [unowned self] in outside ?? hold }
@@ -133,6 +140,10 @@ final class EngineTests: XCTestCase {
         power.onAC = true
         e.arm()
         thermal = .serious
+        now += 31
+        e.tick()
+        XCTAssertTrue(e.armed, "busy, but at 36 degrees")
+        thermal = .critical
         e.tick()
         XCTAssertFalse(e.armed)
         thermal = .nominal
@@ -314,5 +325,114 @@ final class EngineTests: XCTestCase {
         pass(to: 100)
         XCTAssertEqual(notes.map(\.title), ["Claude needs your approval"])
         XCTAssertFalse(notes[0].body.contains("project"))
+    }
+
+    func testTheHeatLimitIsYours() {
+        e.settings.mode = .night
+        e.settings.heatLimit = 42
+        e.arm()
+        XCTAssertEqual(e.next, t0 + 180, "six degrees to go")
+        heat = 41.4
+        pass(to: 200)
+        XCTAssertTrue(hold)
+        XCTAssertEqual(e.next.timeIntervalSince(now), 40, accuracy: 0.1, "a minute after the last look")
+        heat = 41.6
+        pass(to: 300)
+        XCTAssertFalse(e.armed || hold)
+        XCTAssertEqual(notes.map(\.alert), [.guardTripped])
+        XCTAssertTrue(notes[0].body.contains(Mac.degrees(42)), notes[0].body)
+        e.settings.thermalGuard = false
+        heat = 70
+        e.arm()
+        XCTAssertTrue(hold)
+        // Without a reading, macOS's word decides.
+        e.settings.thermalGuard = true
+        heat = nil
+        now += 31
+        e.tick()
+        XCTAssertTrue(hold)
+        thermal = .serious
+        e.tick()
+        XCTAssertFalse(hold)
+    }
+
+    /// Ten sessions that ask every few minutes, all night.
+    func testManySessionsMakeAFewNotifications() {
+        e.settings.mode = .night
+        e.arm()
+        for i in 0..<10 { send("UserPromptSubmit", Double(i), session: "s\(i)") }
+        for round in 0..<96 {
+            let t = 60 + Double(round) * 300
+            send("PermissionRequest", t, session: "s\(round % 10)") { $0.tool = "Bash" }
+        }
+        XCTAssertEqual(notes.first?.title, "Claude needs your approval")
+        XCTAssertEqual(notes.first?.body, "It can\u{2019}t go on until you allow something. 9 others are still working.")
+        XCTAssertLessThanOrEqual(notes.count, 11, "8 hours: at once, after 10 and 30 minutes, then hourly")
+        XCTAssertGreaterThanOrEqual(notes.count, 4)
+        XCTAssertTrue(notes[1].title.hasSuffix("Claude sessions need you"), notes[1].title)
+    }
+
+    func testQuestionsAreQuietWhileYouAreHere() {
+        input = now
+        send("UserPromptSubmit", 0)
+        send("UserPromptSubmit", 1, .codex, session: "b")
+        input = now + 100
+        send("PermissionRequest", 100) { $0.tool = "Bash" }
+        pass(to: 200)
+        XCTAssertTrue(notes.isEmpty)
+        XCTAssertEqual(e.waiting(since: t0), 1, "in the menu bar")
+        XCTAssertEqual(e.waiting(since: t0 + 150), 0, "you've looked since")
+        // You leave without answering it.
+        pass(to: 460)
+        XCTAssertEqual(notes.map(\.title), ["Claude needs your approval"])
+        // You're back and answer.
+        input = now
+        send("UserPromptSubmit", 470)
+        XCTAssertEqual(withdrawn, 1)
+        // The other way round, for those who want it.
+        e.settings.asksInMenuBar = false
+        input = t0 + 2000
+        send("PermissionRequest", 2000) { $0.tool = "Bash" }
+        pass(to: 2040)
+        XCTAssertEqual(notes.count, 2)
+    }
+
+    func testDoneAtTheMacLeavesTheQuestionInTheMenuBar() {
+        send("UserPromptSubmit", 0, session: "q")
+        send("UserPromptSubmit", 1)
+        input = t0 + 500
+        send("PreToolUse", 500, session: "q") { $0.tool = "AskUserQuestion" }
+        send("Stop", 510)
+        pass(to: 700)
+        XCTAssertEqual(notes.map(\.alert), [.done])
+        pass(to: 900)
+        XCTAssertEqual(notes.map(\.alert), [.done], "not yet: ten minutes after the last one")
+        pass(to: 1300)
+        XCTAssertEqual(notes.map(\.alert), [.done, .asks])
+    }
+
+    /// With the lid shut the Mac is asleep a minute after the last work.
+    func testTheLastWordComesBeforeTheMacSleeps() {
+        lid = true
+        for i in 0..<3 { send("UserPromptSubmit", Double(i), session: "s\(i)") }
+        e.arm()
+        send("PermissionRequest", 1000, session: "s0") { $0.tool = "Bash" }
+        pass(to: 1040)
+        XCTAssertEqual(notes.count, 1)
+        send("PermissionRequest", 1100, session: "s1") { $0.tool = "Bash" }
+        send("Stop", 1120, session: "s2")
+        while hold { now = e.next; e.tick() }
+        XCTAssertLessThan(now, t0 + 1300)
+        XCTAssertEqual(notes.count, 2, "before the ten minutes are over")
+        XCTAssertEqual(notes[1].title, "2 Claude sessions need you")
+        XCTAssertTrue(notes[1].body.hasSuffix("so the Mac can sleep now."), notes[1].body)
+    }
+
+    func testARunThatEndsEarlySaysWhatItLeaves() {
+        send("UserPromptSubmit", 0)
+        e.arm()
+        power = Power(onAC: false, percent: 5)
+        e.tick()
+        XCTAssertTrue(notes[0].body.hasSuffix("Sessions: 1 still working."), notes[0].body)
     }
 }

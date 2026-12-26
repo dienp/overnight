@@ -2,7 +2,7 @@
 
 Close the lid. Your agents keep working.
 
-Overnight is a macOS menu bar app that keeps a MacBook awake with the lid closed while your coding agents work: Claude Code, Codex and Grok Build. It lets the Mac sleep again once they're done or waiting for you, the battery runs low, the Mac gets hot, or your stop time comes.
+Overnight is a macOS menu bar app that keeps a MacBook awake with the lid closed while your coding agents work: Claude Code, Codex and Grok Build. It lets the Mac sleep again once they're done or waiting for you, the battery runs low, the Mac gets too hot, or your stop time comes.
 
 **[Read the guide](https://dienp.github.io/overnight/)**
 
@@ -33,9 +33,11 @@ If you're updating from version 0.1, connect your agents once. The old version d
 | In Settings › Agents | What Overnight can tell |
 | --- | --- |
 | Claude Code, in Terminal and in the Claude app | Working, done, asking you, needs approval, usage limits |
-| Codex, in Terminal and in its app | The same |
-| Grok Build in the terminal | The same |
-| Grok Build app and Cursor | Working, done and errors. It doesn't report questions or approvals, so a session waiting for you looks like it's working. |
+| Codex, in Terminal and in its app (experimental) | The same |
+| Grok Build in the terminal (experimental) | The same |
+| Grok Build app and Cursor (experimental) | Working, done and errors. It doesn't report questions or approvals, so a session waiting for you looks like it's working. |
+
+Experimental means that support is newer and less tested. Now and then a session may show the wrong state.
 
 With no agent connected, Overnight still works, but it can only keep the Mac awake until your stop time or until you stop it.
 
@@ -45,7 +47,7 @@ Only an administrator can keep a MacBook awake with its lid closed, so Overnight
 
 Connecting an agent adds hooks to that agent's own settings file. A hook is a command the agent runs when something happens, such as a turn starting or ending. Overnight's hook writes down which session it was and what happened. It never writes down your prompts or the agent's replies.
 
-The Mac also sleeps when the battery drops below 10% or it runs hot. You can change both in Settings › General. [ARCHITECTURE.md](ARCHITECTURE.md) has the details.
+The Mac also sleeps when the battery drops below 10% or reaches 45 °C. The popover shows both readings, and you can change both limits in Settings › General. [ARCHITECTURE.md](ARCHITECTURE.md) has the details.
 
 A Mac kept awake in a bag gets hot, so leave it somewhere with airflow.
 

@@ -18,6 +18,23 @@ public struct Power: Equatable {
     }
 }
 
+/// The battery's sensors on Apple silicon, through functions IOKit exports but
+/// doesn't declare. Looked up by name, so without them there's just no reading.
+private enum HeatSensor {
+    static func battery() -> Double? {
+        func find<T>(_ name: String, _: T.Type) -> T? { dlsym(UnsafeMutableRawPointer(bitPattern: -2), name).map { unsafeBitCast($0, to: T.self) } }
+        guard let create = find("IOHIDEventSystemClientCreate", (@convention(c) (CFAllocator?) -> Unmanaged<AnyObject>?).self),
+              let match = find("IOHIDEventSystemClientSetMatching", (@convention(c) (AnyObject, CFDictionary) -> Void).self),
+              let services = find("IOHIDEventSystemClientCopyServices", (@convention(c) (AnyObject) -> Unmanaged<CFArray>?).self),
+              let event = find("IOHIDServiceClientCopyEvent", (@convention(c) (AnyObject, Int64, Int32, Int64) -> Unmanaged<AnyObject>?).self),
+              let value = find("IOHIDEventGetFloatValue", (@convention(c) (AnyObject, Int32) -> Double).self),
+              let client = create(nil)?.takeRetainedValue() else { return nil }
+        match(client, ["PrimaryUsagePage": 0xFF00, "PrimaryUsage": 5, "Product": "gas gauge battery"] as CFDictionary)
+        let all = services(client)?.takeRetainedValue() as? [AnyObject] ?? []
+        return all.compactMap { event($0, 15, 0, 0).map { value($0.takeRetainedValue(), 15 << 16) } }.filter { (1..<100).contains($0) }.max()
+    }
+}
+
 /// Readings from macOS, each a call into the kernel's own records.
 public enum Mac {
     public static func power() -> Power {
@@ -51,6 +68,29 @@ public enum Mac {
 
     /// nil on Macs without a lid.
     public static func lidClosed() -> Bool? { flag("AppleClamshellState") }
+
+    private static let battery = IOServiceGetMatchingService(0, IOServiceMatching("AppleSmartBattery"))
+
+    /// How hot the Mac is, in °C, measured at the battery: the part that heat
+    /// harms, and one that warms slowly, so a busy minute doesn't look like
+    /// trouble. The chip is far hotter and guards itself. nil without a battery.
+    public static func temperature() -> Double? {
+        func read(_ key: String) -> Double? {
+            (IORegistryEntryCreateCFProperty(battery, key as CFString, nil, 0)?.takeRetainedValue() as? Int).map(Double.init)
+        }
+        guard battery != 0 else { return nil }
+        // Hundredths of a degree, then tenths of a kelvin. macOS 27 is said to
+        // leave these out, and then the sensor itself is asked.
+        return [read("VirtualTemperature").map { $0 / 100 }, read("Temperature").map { $0 / 10 - 273.15 }].compactMap { $0 }.first { (1..<100).contains($0) }
+            ?? HeatSensor.battery()
+    }
+
+    /// Degrees in the unit the user chose.
+    public static func degrees(_ celsius: Double) -> String {
+        let f = MeasurementFormatter()
+        f.numberFormatter.maximumFractionDigits = 0
+        return f.string(from: Measurement(value: celsius, unit: UnitTemperature.celsius))
+    }
 
     /// Power and a display of its own plugged in: with its lid shut this Mac is
     /// a desktop, which macOS keeps awake too.

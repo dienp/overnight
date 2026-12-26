@@ -133,7 +133,7 @@ final class EngineEdgeTests: XCTestCase {
         w.clocks = { [unowned self] in (now.timeIntervalSince(t0), now.timeIntervalSince(t0)) }
         w.power = { Power(onAC: true, percent: 90) }; w.thermal = { .nominal }; w.lidClosed = { false }; w.desk = { false }
         w.sleepDisabled = { false }; w.userActive = { true }; w.disk = { (500_000_000_000, 1_000_000_000_000) }
-        w.notify = { [unowned self] in notes.append(($0, $1, $2)) }
+        w.heat = { 36 }; w.inputIdle = { 1e6 }; w.notify = { [unowned self] in notes.append(($0, $1, $2)) }
         e = Engine(world: w, settings: Settings()); e.connected = true
         e.sessions.evidence.read = { _, _ in nil }; e.sessions.evidence.modified = { _, _ in nil }
         e.sessions.evidence.cpu = { _ in 0 }; e.sessions.evidence.startedChild = { _, _, _ in false }

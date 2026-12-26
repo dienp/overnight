@@ -20,6 +20,17 @@ public enum Alert: String, CaseIterable {
     case sleepOutside = "sleep_outside"
     case disk
 
+    /// What it's about. A newer notification takes the place of an older one
+    /// about the same thing, on the Mac and on the phone.
+    public var subject: String {
+        switch self {
+        case .asks, .done: return "sessions"
+        case .limitHit, .limitMissed: return "limit"
+        case .stopTime, .guardTripped, .helper, .sleepOutside: return "sleep"
+        case .disk: return "disk"
+        }
+    }
+
     fileprivate var bit: UInt16 { 1 << UInt16(Alert.allCases.firstIndex(of: self)!) }
 }
 
@@ -33,6 +44,9 @@ public struct Settings: Equatable {
     public var idleMinutes = 15
     public var batteryFloor = 10
     public var thermalGuard = true
+    /// Hotter than this, in °C at the battery, the Mac may sleep. Batteries
+    /// wear out fast above 45.
+    public var heatLimit = 45
     /// The alerts switched off, one bit each, for the Mac and the phone.
     private var macOff: UInt16 = 0
     private var phoneOff: UInt16 = 0
@@ -41,6 +55,9 @@ public struct Settings: Equatable {
     public var phoneAlerts = false
     public var ntfyURL = ""
     public var phoneOnlyWhenAway = true
+    /// While you use the Mac, a question is a number in the menu bar and not a
+    /// notification.
+    public var asksInMenuBar = true
     /// Has Keep awake tonight ever worked? Until then the popover explains the
     /// password prompt before it appears.
     public var armedBefore = false
@@ -54,6 +71,8 @@ public struct Settings: Equatable {
 
     public func onMac(_ a: Alert) -> Bool { macOff & a.bit == 0 }
     public func onPhone(_ a: Alert) -> Bool { phoneOff & a.bit == 0 }
+    /// Anywhere at all.
+    func wants(_ a: Alert) -> Bool { onMac(a) || phoneAlerts && onPhone(a) }
     public mutating func setMac(_ a: Alert, _ on: Bool) { if on { macOff &= ~a.bit } else { macOff |= a.bit } }
     public mutating func setPhone(_ a: Alert, _ on: Bool) { if on { phoneOff &= ~a.bit } else { phoneOff |= a.bit } }
 
@@ -68,11 +87,13 @@ public struct Settings: Equatable {
         idleMinutes = int("idle_minutes", 1...240, idleMinutes)
         batteryFloor = int("battery_floor", 10...90, batteryFloor) // the helper lets go at 8% by itself
         thermalGuard = bool("thermal_guard", true)
+        heatLimit = int("heat_limit", 35...60, heatLimit)
         storageWarnGB = int("storage_warn_gb", 1...4000, storageWarnGB)
         if let p = json["cleanup_prompt"] as? String, !p.allSatisfy(\.isWhitespace) { cleanupPrompt = p }
         phoneAlerts = bool("phone_alerts", false)
         ntfyURL = (json["ntfy_url"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         phoneOnlyWhenAway = bool("phone_only_when_away", true)
+        asksInMenuBar = bool("asks_in_menu_bar", true)
         armedBefore = bool("armed_before", false)
         checkUpdates = bool("check_updates", true)
         installUpdates = bool("install_updates", false)
@@ -96,9 +117,10 @@ public struct Settings: Equatable {
         for a in Alert.allCases { alerts[a.rawValue] = ["mac": onMac(a), "phone": onPhone(a)] }
         return [
             "mode": mode.rawValue, "stop_enabled": stopEnabled, "stop_at": Self.text(minutes: stopAt),
-            "idle_minutes": idleMinutes, "battery_floor": batteryFloor, "thermal_guard": thermalGuard,
+            "idle_minutes": idleMinutes, "battery_floor": batteryFloor, "thermal_guard": thermalGuard, "heat_limit": heatLimit,
             "alerts": alerts, "storage_warn_gb": storageWarnGB, "cleanup_prompt": cleanupPrompt,
             "phone_alerts": phoneAlerts, "ntfy_url": ntfyURL, "phone_only_when_away": phoneOnlyWhenAway,
+            "asks_in_menu_bar": asksInMenuBar,
             "armed_before": armedBefore, "check_updates": checkUpdates, "install_updates": installUpdates,
         ]
     }

@@ -39,7 +39,8 @@ public struct Session {
     var asker: String?
     /// The tool that needs your approval.
     var tool: String?
-    var announced = false
+    /// It has waited long enough to say so.
+    public internal(set) var announced = false
     /// When to look, after it did something while waiting for you.
     var stirred = Date.distantPast
     /// The last event, or later proof of work. Moves along while the Mac

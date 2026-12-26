@@ -20,6 +20,9 @@ public enum Agent: String, CaseIterable {
         }
     }
 
+    /// Overnight's support for it is young: less tested, and with gaps.
+    public var experimental: Bool { self != .claude }
+
     /// What you connect, where one agent has two of them.
     public var product: String {
         switch self {

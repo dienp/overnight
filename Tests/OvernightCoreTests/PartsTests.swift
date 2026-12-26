@@ -177,6 +177,8 @@ final class PartsTests: XCTestCase {
         wait(for: [done, batt], timeout: 60)
         XCTAssertGreaterThan(Mac.disk().total, Mac.disk().free)
         XCTAssertNotNil(Mac.inputIdle())
+        // Macs that build this without a battery have none.
+        if let t = Mac.temperature() { XCTAssertTrue((5..<70).contains(t), "\(t)") }
         let c = Mac.clocks()
         XCTAssertGreaterThanOrEqual(c.all, c.awake)
     }

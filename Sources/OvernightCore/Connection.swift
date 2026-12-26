@@ -39,6 +39,8 @@ public struct Connections {
         return s[r.upperBound...].first.map { " '\"".contains($0) } ?? true
     }
 
+    /// Where an organization's settings for Claude Code are.
+    var managed = "/Library/Application Support/ClaudeCode"
     /// Where Claude Code keeps its settings, sessions and transcripts.
     public var claudeFolder: String { env("CLAUDE_CONFIG_DIR") ?? home + "/.claude" }
 
@@ -256,9 +258,29 @@ public struct Connections {
 
     /// Whether every Claude Code on this Mac knows the Interrupt event.
     public static func knowsInterrupt(_ versions: [String]) -> Bool {
-        !versions.isEmpty && versions.allSatisfy { v in
-            let p = v.split(separator: ".").prefix(3).map { Int($0.prefix { $0.isNumber }) ?? 0 }
-            return !p.lexicographicallyPrecedes([2, 1, 335])
+        !versions.isEmpty && versions.allSatisfy { isAtLeast($0, [2, 1, 335]) }
+    }
+
+    private static func isAtLeast(_ version: String, _ least: [Int]) -> Bool {
+        !version.split(separator: ".").prefix(3).map { Int($0.prefix { $0.isNumber }) ?? 0 }.lexicographicallyPrecedes(least)
+    }
+
+    /// Whether Claude Code goes on by itself once a usage limit has reset.
+    public enum AutoContinue { case on, off, offByOrganization, tooOld }
+
+    /// `versions` are those of the sessions that run now. It's on unless
+    /// someone turned it off, and an organization's settings come first.
+    public func autoContinue(_ versions: [String] = []) -> AutoContinue {
+        func setting(_ path: String) -> Bool? {
+            guard let d = FileManager.default.contents(atPath: path) else { return nil }
+            return (try? JSONSerialization.jsonObject(with: d) as? [String: Any])?["autoContinueAtUsageLimit"] as? Bool
         }
+        let more = (try? FileManager.default.contentsOfDirectory(atPath: managed + "/managed-settings.d")) ?? []
+        // The last file that has a say wins.
+        let organization = more.sorted(by: >).lazy.filter { $0.hasSuffix(".json") }.compactMap { setting(managed + "/managed-settings.d/" + $0) }.first
+            ?? setting(managed + "/managed-settings.json")
+        if organization == false { return .offByOrganization }
+        if organization == nil, setting(file(.claude)) == false { return .off }
+        return versions.allSatisfy { Self.isAtLeast($0, [2, 1, 234]) } ? .on : .tooOld
     }
 }

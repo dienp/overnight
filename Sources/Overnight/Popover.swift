@@ -1,30 +1,6 @@
 import AppKit
 import OvernightCore
 
-/// The night sky behind the status, darker while the Mac is kept awake.
-private final class Sky: NSView {
-    enum Hour { case dusk, night, morning }
-    var hour = Hour.dusk { didSet { if hour != oldValue { needsDisplay = true } } }
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        // White text on it in either theme, so its controls are dark ones.
-        appearance = NSAppearance(named: .darkAqua)
-    }
-    required init?(coder _: NSCoder) { nil }
-
-    override func draw(_: NSRect) {
-        func rgb(_ v: Int) -> NSColor { NSColor(srgbRed: CGFloat(v >> 16) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1) }
-        let colors: [Int]
-        switch hour {
-        case .dusk: colors = [0x2A2D3B, 0x3F4459]
-        case .night: colors = [0x23264F, 0x3A316F]
-        case .morning: colors = [0x4F3D70, 0x6B4A7A]
-        }
-        NSGradient(colors: colors.map(rgb))?.draw(in: bounds, angle: -60)
-    }
-}
-
 /// What a left click shows: whether the Mac stays awake, what the agents are
 /// doing, and what needs you. Everything else is in Settings.
 final class PopoverContent: NSViewController {
@@ -36,6 +12,10 @@ final class PopoverContent: NSViewController {
     /// Read once per opening; names don't change while you look.
     private var titles: [String: String] = [:]
     private var lastRun: EventLog.Summary?
+    /// The meters fill once, as the popover opens.
+    private var opened = false
+    /// The prompt for Claude is on the clipboard.
+    private var copied = false
     static let width: CGFloat = 340
     var resized: () -> Void = {}
 
@@ -64,11 +44,12 @@ final class PopoverContent: NSViewController {
     }
 
     override func loadView() {
-        for (s, spacing) in [(top, 6.0), (body, 12.0)] {
+        for (s, spacing, above) in [(top, 5.0, Sky.height + 6), (body, 14.0, 16.0)] {
             s.orientation = .vertical
             s.alignment = .leading
             s.spacing = spacing
-            s.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
+            s.edgeInsets = NSEdgeInsets(top: above, left: 16, bottom: 14, right: 16)
+            s.wantsLayer = true
         }
         sky.embed(top)
         let all = stack([sky, body], spacing: 0)
@@ -93,33 +74,51 @@ final class PopoverContent: NSViewController {
         let e = c.engine
         let status = e.status
         let morning = e.armed ? nil : lastRun
-        sky.hour = e.armed && e.holding ? .night : morning != nil ? .morning : .dusk
+        sky.show(look(morning))
         let topNow = [status.title, status.detail, "\(e.armed)\(c.arming)\(e.pausing)\(morning != nil)\(e.settings.armedBefore)", e.error ?? ""]
         if topNow != topShown {
             topShown = topNow
             let views = header(status, morning)
             fill(top, views)
-            if let i = views.firstIndex(where: { $0 is NSButton }) { top.setCustomSpacing(12, after: views[i - 1]) }
+            if let i = views.firstIndex(where: { $0 is NSButton }) {
+                top.setCustomSpacing(14, after: views[i - 1])
+                if i > 2 { top.setCustomSpacing(10, after: views[1]) } // the facts of the morning
+                if i + 1 < views.count { top.setCustomSpacing(8, after: views[i]) }
+            }
         }
         let u = c.updates
         let sessions = shownSessions
         let limit = e.limit
         let p = e.power
-        let bodyNow = ["\(e.settings.mode)\(e.settings.stopEnabled)\(e.connected)\(e.diskLow)\(e.sleepDisabled)\(e.armed)", footer(p),
+        let bodyNow = ["\(e.settings.mode)\(e.settings.stopEnabled)\(e.connected)\(e.diskLow)\(e.sleepDisabled)\(e.armed)", footer, "\(vitals(p))", "\(c.autoContinue)\(copied)",
                        u.found?.version ?? "", "\(u.installing)", u.error ?? "", "\(String(describing: limit))"]
             + sessions.map { "\($0.agent)\($0.id)\($0.activity)\($0.holds)" + state($0).text } + c.statuses.map { "\($0.key)\($0.value)" }.sorted() + unused
         if bodyNow != bodyShown {
             bodyShown = bodyNow
-            fill(body, controls() + notices(limit) + list(sessions) + [footerRow(p)])
+            fill(body, controls() + notices(limit) + list(sessions) + [vitalsRow(p), footerRow])
+            opened = true
         }
     }
 
     private func fill(_ s: NSStackView, _ views: [NSView]) {
+        if !s.arrangedSubviews.isEmpty { Motion.fade(s) }
         s.setViews(views, in: .top)
         s.filled()
     }
 
     // MARK: Top
+
+    /// The moon crosses from when you turned it on to the stop time.
+    private func look(_ morning: EventLog.Summary?) -> Sky.Look {
+        let e = c.engine
+        if let m = morning, let to = m.to { return .init(hour: .morning, progress: 1, from: Mac.clock(m.from), to: Mac.clock(to)) }
+        guard let from = e.armedAt else {
+            return .init(to: e.settings.nextStop(after: Date()).map(Mac.clock) ?? "")
+        }
+        // Past the stop time by a little is still the end of the night.
+        let done = e.stopsAt.map { min(1, Date().timeIntervalSince(from) / max(60, $0.timeIntervalSince(from))) } ?? 0.5
+        return .init(hour: e.holding ? .night : .dusk, progress: done, from: Mac.clock(from), to: e.stopsAt.map(Mac.clock) ?? "")
+    }
 
     private func header(_ status: (title: String, detail: String), _ morning: EventLog.Summary?) -> [NSView] {
         let e = c.engine
@@ -127,24 +126,21 @@ final class PopoverContent: NSViewController {
         var views: [NSView] = []
         if let m = morning, let to = m.to {
             let hour = Calendar.current.component(.hour, from: to)
-            views += [label((4..<13).contains(hour) ? "Last night" : "Your last run", 17, .semibold, .white),
-                      label("\(Mac.clock(m.from)) to \(Mac.clock(to)). \(sentence(m.endedBy))", 12, .regular, soft)]
-            var facts = ["Agents worked \(duration(m.worked))", "held awake \(duration(m.held))"]
-            if let a = m.batteryStart, let b = m.batteryEnd { facts.append("battery \(a)% → \(b)%") }
-            views.append(label(facts.joined(separator: " · "), 12, .medium, .white))
+            views += [label((4..<13).contains(hour) ? "Last night" : "Your last run", 18, .semibold, .white),
+                      label(sentence(m.endedBy), 12, .regular, soft)]
+            var facts = [("Agents worked", duration(m.worked)), ("Held awake", duration(m.held))]
+            if let a = m.batteryStart, let b = m.batteryEnd { facts.append(("Battery", "\(a)% → \(b)%")) }
+            let columns = stack(facts.map { stack([label($0.1, 13, .semibold, .white, lines: 1), label($0.0, 11, .regular, soft, lines: 1)], spacing: 1) }, .horizontal, spacing: 20)
+            views.append(columns)
         } else {
-            views += [label(status.title, 17, .semibold, .white), label(status.detail, 12, .regular, soft)]
+            views += [label(status.title, 18, .semibold, .white), label(status.detail, 12, .regular, soft)]
         }
-        let b = button(c.arming ? "Waiting for your password…" : e.armed ? "Let it sleep" : "Keep awake tonight") { [unowned self] in
+        let b = SkyButton(c.arming ? "Waiting for your password…" : e.armed ? "Let it sleep" : "Keep awake tonight", gold: !e.armed) { [unowned self] in
             lastRun = nil
             c.toggle()
         }
-        b.controlSize = .large
         b.isEnabled = !c.arming
-        if !e.armed {
-            b.keyEquivalent = "\r"
-            b.bezelColor = .brand
-        }
+        if !e.armed { b.keyEquivalent = "\r" }
         views.append(b)
         if e.armed, !e.pausing {
             let s = link("Sleep now", soft, size: 12) { [unowned self] in c.sleepNow() }
@@ -190,6 +186,7 @@ final class PopoverContent: NSViewController {
         time.datePickerStyle = .textFieldAndStepper
         time.datePickerElements = .hourMinute
         time.isEnabled = s.stopEnabled
+        time.widthAnchor.constraint(equalToConstant: time.intrinsicContentSize.width + 8).isActive = true
         time.setAccessibilityLabel("Stop time")
         let day = Calendar.current.startOfDay(for: Date())
         time.dateValue = Calendar.current.date(bySettingHour: s.stopAt / 60, minute: s.stopAt % 60, second: 0, of: day) ?? day
@@ -240,12 +237,14 @@ final class PopoverContent: NSViewController {
                 label(trust ? "Codex runs Overnight\u{2019}s hooks once you\u{2019}ve trusted them." :
                     "Then Overnight knows when they\u{2019}re working, done, or waiting for you. Until then it can only stay awake all night.", 11, .regular, .secondaryLabelColor), b]).wide())
         }
+        if limit == nil, let card = continueCard { views.append(card) }
         // Its sessions would go unseen, and the Mac could sleep in the middle of one.
         if e.connected, !trust, let a = unconnected {
             let b = button("Connect…") { [unowned self] in c.openSettings(.agents) }
             b.controlSize = .small
             views.append(Card(.brand, [row(label("Not connected: \(a.product)", 12, .semibold), b),
-                                       label("Overnight can\u{2019}t tell when it works, so the Mac may sleep in the middle of it.", 11, .regular, .secondaryLabelColor),
+                                       label("Overnight can\u{2019}t tell when it works, so the Mac may sleep in the middle of it."
+                                           + (a.experimental ? " Support for it is experimental." : ""), 11, .regular, .secondaryLabelColor),
                                        link("I don\u{2019}t use it") { [unowned self] in
                                            unused.append(a.rawValue)
                                            refresh()
@@ -256,6 +255,29 @@ final class PopoverContent: NSViewController {
                                                   link("Clean up…") { [unowned self] in c.openSettings(.storage) })]).wide())
         }
         return views
+    }
+
+    /// Claude is connected but would wait for you after a usage limit.
+    private var continueCard: NSView? {
+        let skip = "skipAutoContinue"
+        guard [.off, .tooOld].contains(c.autoContinue), !UserDefaults.standard.bool(forKey: skip) else { return nil }
+        let b = button(copied ? "Copied" : "Copy prompt") { [unowned self] in
+            SettingsWindow.copyPrompt()
+            copied = true
+            refresh()
+        }
+        b.controlSize = .small
+        return Card(.brand, [
+            label("Claude won\u{2019}t go on after a usage limit", 12, .semibold),
+            label(copied ? "Now paste it into a Claude session. It shows you each change before it makes it."
+                : c.autoContinue == .off ? "Auto-continue is off, so its sessions stay stopped after the limit resets. A prompt for Claude can set it up."
+                : "One of your sessions runs a Claude Code that\u{2019}s too old for auto-continue. A prompt for Claude can sort it out.",
+                11, .regular, .secondaryLabelColor),
+            row(link("Don\u{2019}t suggest this") { [unowned self] in
+                UserDefaults.standard.set(true, forKey: skip)
+                bodyShown = []
+                refresh()
+            }, b)]).wide()
     }
 
     /// What needs you first, then what's working, then what you last used.
@@ -293,48 +315,162 @@ final class PopoverContent: NSViewController {
             let st = state(s), name = title(s)
             let sub = [s.name, s.project == name ? nil : s.project].compactMap { $0 }.joined(separator: " · ")
             let text = stack([label(name, 13, .regular, lines: 1), label(sub, 11, .regular, .secondaryLabelColor, lines: 1)], spacing: 1)
-            let r = SessionRow(views: [row(text, label(st.text, 11, .medium, st.color, lines: 1))])
-            r.orientation = .vertical
+            let dot = Dot(s.holds && !s.asks ? .working : s.activity == .idle ? .quiet : .waiting, st.color)
+            let r = SessionRow(views: [row(stack([dot, text], .horizontal, spacing: 10), label(st.text, 11, .medium, st.color, lines: 1))])
             r.filled()
             r.click = { [unowned self] in c.reveal(s) }
             r.toolTip = "\(name)\n\(st.why)\nClick to go to it."
-            r.setAccessibilityElement(true)
-            r.setAccessibilityRole(.button)
             r.setAccessibilityLabel("\(name), \(sub), \(st.text)")
             return r
         }
-        return [stack(rows, spacing: 9).filled()]
+        return [stack(rows, spacing: 11).filled()]
     }
 
-    private func footer(_ p: Power) -> String {
-        var parts: [String] = []
-        if let pct = p.percent {
-            parts.append("Battery \(pct)%" + (p.onAC ? p.charging ? ", charging" : ", plugged in" : p.minutesLeft.map { ", \(duration(Double($0) * 60)) left" } ?? ""))
+    // MARK: What would end the night
+
+    private struct Vital {
+        var symbol: String, name: String, value: String, limit: String
+        /// Of the meter's length.
+        var at: Double, mark: Double?
+        var color: NSColor
+    }
+
+    /// The battery and the heat, each next to the limit that lets the Mac sleep.
+    private func vitals(_ p: Power) -> [Vital] {
+        let s = c.engine.settings
+        var all: [Vital] = []
+        if let n = p.percent {
+            let near = !p.onAC && n < s.batteryFloor + 10
+            all.append(.init(symbol: p.onAC ? "bolt.fill" : "battery.75", name: "Battery", value: "\(n)%",
+                             limit: p.onAC ? p.charging ? "Charging" : "Plugged in" : "Sleeps below \(s.batteryFloor)%",
+                             at: Double(n) / 100, mark: Double(s.batteryFloor) / 100, color: near ? .warn : .good))
         }
-        parts.append(c.engine.sleepDisabled ? "Lid lock on" : "Lid lock off")
-        return parts.joined(separator: " · ")
+        if let t = c.engine.world.heat() {
+            let near = s.thermalGuard && t > Double(s.heatLimit) - 4
+            all.append(.init(symbol: "thermometer", name: "Heat", value: Mac.degrees(t),
+                             limit: s.thermalGuard ? "Sleeps at \(Mac.degrees(Double(s.heatLimit)))" : "No limit",
+                             at: Heat.scale(t), mark: s.thermalGuard ? Heat.scale(Double(s.heatLimit)) : nil, color: near ? .warn : .good))
+        }
+        return all
     }
 
-    private func footerRow(_ p: Power) -> NSView {
+    private func vitalsRow(_ p: Power) -> NSView {
+        let tiles = vitals(p).map { v -> NSView in
+            let icon = NSImageView(image: NSImage(systemSymbolName: v.symbol, accessibilityDescription: nil) ?? NSImage())
+            icon.symbolConfiguration = .init(pointSize: 11, weight: .medium)
+            icon.contentTintColor = .secondaryLabelColor
+            let value = label(v.value, 13, .semibold, lines: 1)
+            value.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+            let head = row(stack([icon, label(v.name, 11, .regular, .secondaryLabelColor, lines: 1)], .horizontal, spacing: 4), value)
+            let t = Tile([head, Meter(v.at, limit: v.mark, v.color, grows: !opened), label(v.limit, 11, .regular, .secondaryLabelColor, lines: 1)])
+            t.click = { [unowned self] in c.openSettings(.general) }
+            t.toolTip = v.name == "Heat" ? "Measured at the battery, the part that heat harms. The chip runs much hotter and protects itself.\nClick to change the limit."
+                : (p.minutesLeft.map { "About \(duration(Double($0) * 60)) left.\n" } ?? "") + "Click to change the limit."
+            t.setAccessibilityLabel("\(v.name) \(v.value). \(v.limit).")
+            return t
+        }
+        let s = stack(tiles, .horizontal, spacing: 8)
+        s.distribution = .fillEqually
+        return s
+    }
+
+    private var footer: String { c.engine.sleepDisabled ? "Lid lock on" : "Lid lock off" }
+
+    private var footerRow: NSView {
         let gear = NSButton(image: NSImage(systemSymbolName: "gearshape", accessibilityDescription: "Settings")!, target: nil, action: nil)
         gear.on { [unowned self] in c.openSettings() }
         gear.isBordered = false
         gear.toolTip = "Settings"
         gear.contentTintColor = .secondaryLabelColor
-        return row(label(footer(p), 11, .regular, .secondaryLabelColor, lines: 1), gear)
+        let on = c.engine.sleepDisabled
+        let lock = NSImageView(image: NSImage(systemSymbolName: on ? "lock.fill" : "lock.open", accessibilityDescription: nil) ?? NSImage())
+        lock.symbolConfiguration = .init(pointSize: 10, weight: .medium)
+        lock.contentTintColor = .secondaryLabelColor
+        let words = stack([lock, label(footer, 11, .regular, .secondaryLabelColor, lines: 1)], .horizontal, spacing: 4)
+        words.toolTip = on ? "macOS keeps the Mac awake when you close the lid." : "The Mac sleeps when you close the lid."
+        return row(words, gear)
     }
 }
 
-private final class SessionRow: NSStackView {
+/// Something to click that isn't a system button: it lights up under the
+/// pointer, and works with the keyboard and VoiceOver.
+class ClickStack: NSStackView {
     var click: () -> Void = {}
-    override func mouseUp(with e: NSEvent) { if bounds.contains(convert(e.locationInWindow, from: nil)) { click() } }
+    /// Where the light goes, around the content.
+    var reach: CGSize { CGSize(width: 8, height: 5) }
+    private let light = CALayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        light.cornerRadius = 7
+        light.opacity = 0
+        layer?.addSublayer(light)
+        orientation = .vertical
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+    }
+    required init?(coder _: NSCoder) { nil }
+
+    override func layout() {
+        super.layout()
+        layer?.masksToBounds = false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        light.frame = bounds.insetBy(dx: -reach.width, dy: -reach.height)
+        CATransaction.commit()
+    }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+    override func mouseEntered(with _: NSEvent) { lit(0.07) }
+    override func mouseExited(with _: NSEvent) { lit(0) }
+    override func mouseDown(with _: NSEvent) { lit(0.14) }
+    private func lit(_ a: Float) {
+        effectiveAppearance.performAsCurrentDrawingAppearance { light.backgroundColor = NSColor.labelColor.withAlphaComponent(1).cgColor }
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.15)
+        light.opacity = a
+        CATransaction.commit()
+    }
+    override func mouseUp(with e: NSEvent) {
+        let inside = bounds.contains(convert(e.locationInWindow, from: nil))
+        lit(inside ? 0.07 : 0)
+        if inside { click() }
+    }
     override func accessibilityPerformPress() -> Bool { click(); return true }
     // Tab reaches it when keyboard navigation is on, as it does buttons.
     override var acceptsFirstResponder: Bool { NSApp.isFullKeyboardAccessEnabled }
-    override var focusRingMaskBounds: NSRect { bounds }
-    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill() }
+    override var focusRingMaskBounds: NSRect { bounds.insetBy(dx: -reach.width, dy: -reach.height) }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: 7, yRadius: 7).fill() }
     override func keyDown(with e: NSEvent) { [36, 49, 76].contains(e.keyCode) ? click() : super.keyDown(with: e) }
     override func hitTest(_ p: NSPoint) -> NSView? { super.hitTest(p) == nil ? nil : self }
+}
+
+private final class SessionRow: ClickStack {
+    convenience init(views: [NSView]) {
+        self.init(frame: .zero)
+        setViews(views, in: .top)
+    }
+}
+
+/// One of the two readings, on a ground of its own.
+private final class Tile: ClickStack {
+    override var reach: CGSize { .zero }
+    convenience init(_ views: [NSView]) {
+        self.init(frame: .zero)
+        spacing = 6
+        edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+        setViews(views, in: .top)
+        filled()
+    }
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        layer?.cornerRadius = 8
+        layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.05).cgColor
+    }
 }
 
 private extension Card {

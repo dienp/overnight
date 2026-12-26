@@ -170,4 +170,24 @@ final class ConnectionTests: XCTestCase {
         XCTAssertFalse(Connections.knowsInterrupt(["2.1.355", "2.1.334"]))
         XCTAssertFalse(Connections.knowsInterrupt([]))
     }
+
+    func testAutoContinue() throws {
+        let dir = NSTemporaryDirectory() + UUID().uuidString
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        var c = Connections(home: dir, bundledHook: "")
+        c.managed = dir + "/org"
+        func write(_ path: String, _ text: String) throws {
+            let url = URL(fileURLWithPath: path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+        XCTAssertEqual(c.autoContinue(), .on, "Claude's default")
+        try write(c.file(.claude), #"{"autoContinueAtUsageLimit": false}"#)
+        XCTAssertEqual(c.autoContinue(), .off)
+        try write(c.managed + "/managed-settings.json", #"{"autoContinueAtUsageLimit": true}"#)
+        XCTAssertEqual(c.autoContinue(["2.1.358"]), .on)
+        XCTAssertEqual(c.autoContinue(["2.1.358", "2.1.233"]), .tooOld)
+        try write(c.managed + "/managed-settings.d/50.json", #"{"autoContinueAtUsageLimit": false}"#)
+        XCTAssertEqual(c.autoContinue(), .offByOrganization)
+    }
 }

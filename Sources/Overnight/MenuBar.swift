@@ -5,11 +5,14 @@ import OvernightCore
 /// and the popover exist only while they're open.
 final class MenuBar: NSObject, NSWindowDelegate {
     private unowned let c: Controller
-    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private var popover: Popover?
     private var clicks: Any?
     private var icon = ""
     private var closedAt = Date.distantPast
+    /// When you last saw the sessions. The number counts from here.
+    private var lookedAt = Date()
+    private var waiting = 0
 
     init(_ c: Controller) {
         self.c = c
@@ -35,7 +38,13 @@ final class MenuBar: NSObject, NSWindowDelegate {
             image?.isTemplate = true
             item.button?.image = image
         }
-        let title = "Overnight: \(e.status.title)"
+        let n = isOpen || !e.settings.onMac(.asks) ? 0 : e.waiting(since: lookedAt)
+        if n != waiting {
+            waiting = n
+            item.button?.attributedTitle = NSAttributedString(string: n == 0 ? "" : " \(n)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)])
+            item.button?.imagePosition = n == 0 ? .imageOnly : .imageLeading
+        }
+        let title = "Overnight: \(e.status.title)" + (n == 0 ? "" : ". \(n) \(n == 1 ? "session is" : "sessions are") waiting for you")
         if item.button?.toolTip != title {
             item.button?.toolTip = title
             item.button?.setAccessibilityLabel(title)
@@ -57,8 +66,12 @@ final class MenuBar: NSObject, NSWindowDelegate {
         let p = Popover(PopoverContent(c), under: b)
         p.delegate = self
         popover = p
+        c.takeBack(Alert.asks.subject) // you see them now
         NSApp.activate(ignoringOtherApps: true)
         p.makeKeyAndOrderFront(nil)
+        p.makeFirstResponder(nil) // or the stop time would look like it's being edited
+        Motion.appear(p.contentView!, 0.12)
+        refresh()
         // Clicking anywhere else closes it, like a menu. A click on the icon
         // does that by itself. Other apps' clicks only: ours go to the window.
         clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak b] _ in
@@ -71,6 +84,7 @@ final class MenuBar: NSObject, NSWindowDelegate {
         guard let p = popover else { return }
         popover = nil
         closedAt = Date()
+        lookedAt = closedAt
         clicks.map(NSEvent.removeMonitor)
         clicks = nil
         p.delegate = nil
