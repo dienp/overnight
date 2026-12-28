@@ -147,7 +147,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSTex
     /// Everything the tab shows that can change while it's open.
     private var facts: [String] {
         switch tab {
-        case .general: return [tab.rawValue, "\(c.engine.settings.checkUpdates)\(c.engine.settings.thermalGuard)\(c.engine.settings.heatLimit)", heat.map(Mac.degrees) ?? "", "\(c.login.on)", message["login"] ?? ""]
+        case .general: return [tab.rawValue, "\(c.engine.settings.checkUpdates)\(c.engine.settings.thermalGuard)\(c.engine.settings.heatLimit)", heat.map { Mac.degrees($0) } ?? "", "\(c.login.on)", message["login"] ?? ""]
         case .agents: return [tab.rawValue, "\(c.autoContinue)", message["prompt"] ?? ""] + Agent.allCases.map { "\(c.statuses[$0] ?? .off)" + (message[$0.rawValue] ?? "") }
         case .notifications: return [tab.rawValue, "\(c.engine.settings.phoneAlerts)", message["phone"] ?? ""]
         case .storage: return [tab.rawValue, Engine.gb(c.engine.disk.free), "\(c.engine.diskLow)", "\(c.scanning)", "\(c.scannedAt?.timeIntervalSince1970 ?? 0)", message["cleanup"] ?? ""]

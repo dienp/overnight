@@ -85,9 +85,12 @@ public enum Mac {
             ?? HeatSensor.battery()
     }
 
-    /// Degrees in the unit the user chose.
-    public static func degrees(_ celsius: Double) -> String {
+    /// Degrees in the unit the user chose. In whole °C first, as the limit is
+    /// compared, or in °F a Mac at its limit could read a degree below it.
+    public static func degrees(_ celsius: Double, _ locale: Locale = .current) -> String {
+        let celsius = celsius.rounded()
         let f = MeasurementFormatter()
+        f.locale = locale
         f.numberFormatter.maximumFractionDigits = 0
         return f.string(from: Measurement(value: celsius, unit: UnitTemperature.celsius))
     }

@@ -160,6 +160,14 @@ final class PartsTests: XCTestCase {
         XCTAssertFalse(has("desk"))
     }
 
+    func testAMacAtItsLimitReadsLikeIt() {
+        for (id, limit) in [("en_US", "108"), ("de_DE", "42")] {
+            for t in [41.5, 41.6, 42, 42.4] {
+                XCTAssertTrue(Mac.degrees(t, Locale(identifier: id)).hasPrefix(limit), "\(t) in \(id): \(Mac.degrees(t, Locale(identifier: id)))")
+            }
+        }
+    }
+
     func testReadingsMatchTheCommands() throws {
         let done = expectation(description: "pmset")
         Command.run("/usr/bin/pmset", ["-g"]) { _, out, _ in
