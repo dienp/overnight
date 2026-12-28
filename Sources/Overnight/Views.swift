@@ -19,6 +19,11 @@ extension NSColor {
     static let bad = pair(0xC41E14, 0xFF7A72)
 }
 
+func copyText(_ s: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(s, forType: .string)
+}
+
 func label(_ s: String, _ size: CGFloat = 13, _ weight: NSFont.Weight = .regular, _ color: NSColor = .labelColor, lines: Int = 0) -> NSTextField {
     let l = lines == 1 ? NSTextField(labelWithString: s) : NSTextField(wrappingLabelWithString: s)
     l.font = .systemFont(ofSize: size, weight: weight)

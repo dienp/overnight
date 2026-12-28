@@ -14,8 +14,8 @@ final class PopoverContent: NSViewController {
     private var lastRun: EventLog.Summary?
     /// The meters fill once, as the popover opens.
     private var opened = false
-    /// The prompt for Claude is on the clipboard.
-    private var copied = false
+    /// The prompt that's on the clipboard.
+    private var copied: String?
     static let width: CGFloat = 340
     var resized: () -> Void = {}
 
@@ -90,7 +90,7 @@ final class PopoverContent: NSViewController {
         let sessions = shownSessions
         let limit = e.limit
         let p = e.power
-        let bodyNow = ["\(e.settings.mode)\(e.settings.stopEnabled)\(e.connected)\(e.diskLow)\(e.sleepDisabled)\(e.armed)", footer, "\(vitals(p))", "\(c.autoContinue)\(copied)",
+        let bodyNow = ["\(e.settings.mode)\(e.settings.stopEnabled)\(e.connected)\(e.diskLow)\(e.sleepDisabled)\(e.armed)", footer, "\(vitals(p))", "\(c.autoContinue)", copied ?? "",
                        u.found?.version ?? "", "\(u.installing)", u.error ?? "", "\(String(describing: limit))"]
             + sessions.map { "\($0.agent)\($0.id)\($0.activity)\($0.holds)" + state($0).text } + c.statuses.map { "\($0.key)\($0.value)" }.sorted() + unused
         if bodyNow != bodyShown {
@@ -217,14 +217,14 @@ final class PopoverContent: NSViewController {
                 title = "Paused on a usage limit until \(at ?? "it resets")"
                 text = e.autoContinue()
                     ? "\(one ? "The session" : "\(limit.count) sessions") should continue once the limit has reset and the Mac is awake."
-                    : "Auto-continue is off in Claude Code, so \(one ? "it" : "they") won\u{2019}t continue without you."
+                    : "Auto-continue is off, so \(one ? "it" : "they") won\u{2019}t continue without you."
             } else {
                 title = one ? "A session stopped" : "\(limit.count) sessions stopped"
                 text = "\(sentence(limit.message)) Open \(one ? "it" : "each one") and send \u{201C}continue\u{201D}\(at.map { " after \($0)" } ?? "")."
             }
             var card: [NSView] = [label(title, 12, .semibold), label(text, 11, .regular, .secondaryLabelColor)]
             if limit.agents.contains(Agent.claude.name), at != nil, !limit.paused || !e.autoContinue() {
-                card.append(link("Make Claude continue by itself") { [unowned self] in c.openSettings(.agents) })
+                card.append(link("Make it continue by itself") { [unowned self] in c.openSettings(.agents) })
             }
             views.append(Card(limit.paused ? .systemOrange : .systemRed, card).wide())
         }
@@ -251,8 +251,11 @@ final class PopoverContent: NSViewController {
                                        }]).wide())
         }
         if e.diskLow {
-            views.append(Card(.systemOrange, [row(label("Only \(Engine.gb(e.disk.free)) of disk space left", 12, .semibold, lines: 1),
-                                                  link("Clean up…") { [unowned self] in c.openSettings(.storage) })]).wide())
+            views.append(Card(.systemOrange, [
+                row(label("Only \(Engine.gb(e.disk.free)) of disk space left", 12, .semibold, lines: 1), copyButton(Storage.cleanupPrompt)),
+                label(copied == Storage.cleanupPrompt ? "Now paste it into any agent. It asks before it deletes anything." : "Any of your agents can clean up with this prompt.",
+                      11, .regular, .secondaryLabelColor),
+                link("What takes up space") { [unowned self] in c.openSettings(.storage) }]).wide())
         }
         return views
     }
@@ -261,23 +264,27 @@ final class PopoverContent: NSViewController {
     private var continueCard: NSView? {
         let skip = "skipAutoContinue"
         guard [.off, .tooOld].contains(c.autoContinue), !UserDefaults.standard.bool(forKey: skip) else { return nil }
-        let b = button(copied ? "Copied" : "Copy prompt") { [unowned self] in
-            SettingsWindow.copyPrompt()
-            copied = true
-            refresh()
-        }
-        b.controlSize = .small
         return Card(.brand, [
             label("Claude won\u{2019}t go on after a usage limit", 12, .semibold),
-            label(copied ? "Now paste it into a Claude session. It shows you each change before it makes it."
-                : c.autoContinue == .off ? "Auto-continue is off, so its sessions stay stopped after the limit resets. A prompt for Claude can set it up."
-                : "One of your sessions runs a Claude Code that\u{2019}s too old for auto-continue. A prompt for Claude can sort it out.",
+            label(copied == SettingsWindow.resume ? "Now paste it into any agent. It shows you each change before it makes it."
+                : c.autoContinue == .off ? "Auto-continue is off, so its sessions stay stopped after the limit resets. Any of your agents can fix that with this prompt."
+                : "One of your sessions runs a Claude Code that\u{2019}s too old for auto-continue. Any of your agents can fix that with this prompt.",
                 11, .regular, .secondaryLabelColor),
             row(link("Don\u{2019}t suggest this") { [unowned self] in
                 UserDefaults.standard.set(true, forKey: skip)
                 bodyShown = []
                 refresh()
-            }, b)]).wide()
+            }, copyButton(SettingsWindow.resume))]).wide()
+    }
+
+    private func copyButton(_ prompt: String) -> NSButton {
+        let b = button(copied == prompt ? "Copied" : "Copy Prompt") { [unowned self] in
+            copyText(prompt)
+            copied = prompt
+            refresh()
+        }
+        b.controlSize = .small
+        return b
     }
 
     /// What needs you first, then what's working, then what you last used.
@@ -348,10 +355,17 @@ final class PopoverContent: NSViewController {
         if let t = c.engine.world.heat() {
             let near = s.thermalGuard && t > Double(s.heatLimit) - 4
             all.append(.init(symbol: "thermometer", name: "Heat", value: Mac.degrees(t),
-                             limit: s.thermalGuard ? "Sleeps at \(Mac.degrees(Double(s.heatLimit)))" : "No limit",
+                             limit: heatLimit(s, t),
                              at: Heat.scale(t), mark: s.thermalGuard ? Heat.scale(Double(s.heatLimit)) : nil, color: near ? .warn : .good))
         }
         return all
+    }
+
+    private func heatLimit(_ s: Settings, _ now: Double) -> String {
+        guard s.thermalGuard else { return "No limit" }
+        let limit = Mac.degrees(Double(s.heatLimit))
+        guard s.heatLidOnly else { return "Sleeps at \(limit)" }
+        return s.overheats(now) ? "Too hot to close" : "Lid closed: max \(limit)"
     }
 
     private func vitalsRow(_ p: Power) -> NSView {
@@ -364,7 +378,7 @@ final class PopoverContent: NSViewController {
             let head = row(stack([icon, label(v.name, 11, .regular, .secondaryLabelColor, lines: 1)], .horizontal, spacing: 4), value)
             let t = Tile([head, Meter(v.at, limit: v.mark, v.color, grows: !opened), label(v.limit, 11, .regular, .secondaryLabelColor, lines: 1)])
             t.click = { [unowned self] in c.openSettings(.general) }
-            t.toolTip = v.name == "Heat" ? "Measured at the battery, the part that heat harms. The chip runs much hotter and protects itself.\nClick to change the limit."
+            t.toolTip = v.name == "Heat" ? "Measured at the battery, the part that heat harms. The chip runs much hotter and protects itself.\nClick to change the limit, or when it counts."
                 : (p.minutesLeft.map { "About \(duration(Double($0) * 60)) left.\n" } ?? "") + "Click to change the limit."
             t.setAccessibilityLabel("\(v.name) \(v.value). \(v.limit).")
             return t

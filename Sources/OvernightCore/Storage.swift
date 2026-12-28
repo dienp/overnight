@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where disk space piles up on a Mac that runs coding agents. Overnight only
-/// measures; cleaning up is Claude's job, in Terminal, where you can watch.
+/// measures; cleaning up is for one of your agents, where you can watch.
 public enum Storage {
     public struct Item {
         public var label: String
@@ -19,10 +19,13 @@ public enum Storage {
         ("npm cache", ".npm"),
         ("pnpm store", "Library/pnpm/store"),
         ("Playwright browsers", "Library/Caches/ms-playwright"),
-        ("Claude worktrees", "Documents/Git/__worktrees"),
-        ("Claude Code transcripts", ".claude/projects"),
+        ("Git worktrees", "Documents/Git/__worktrees"),
+        ("Cursor worktrees", ".cursor/worktrees"),
+        ("Claude sessions", ".claude/projects"),
         ("Claude app data", "Library/Application Support/Claude"),
         ("Codex sessions", ".codex/sessions"),
+        ("Codex app data", "Library/Application Support/Codex"),
+        ("Cursor app data", "Library/Application Support/Cursor"),
     ]
 
     /// Measures every place with one `du`, biggest first. Takes up to a minute.
@@ -41,20 +44,12 @@ public enum Storage {
         }.sorted { $0.bytes > $1.bytes }
     }
 
-    public static func claude(home: String) -> String? {
-        [home + "/.local/bin/claude", home + "/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
-            .first { access($0, X_OK) == 0 }
-    }
-
-    /// Opens Claude Code in Terminal with the request.
-    public static func cleanUp(home: String, data: String, prompt: String, done: @escaping (String?) -> Void) {
-        guard let claude = claude(home: home) else {
-            return done("Couldn\u{2019}t find the claude command. Install Claude Code or put it on your PATH.")
-        }
-        let path = data + "/cleanup.command"
-        let script = "#!/bin/zsh -l\n# Written by Overnight: asks Claude Code to free up disk space.\ncd \"$HOME\"\nexec \(Command.quote(claude)) \(Command.quote(prompt))\n"
-        do { try Data(script.utf8).write(to: URL(fileURLWithPath: path), options: .atomic) } catch { return done(error.localizedDescription) }
-        chmod(path, 0o700)
-        Command.run("/usr/bin/open", ["-a", "Terminal", path]) { code, _, _ in done(code == 0 ? nil : "Terminal didn\u{2019}t open.") }
-    }
+    /// For whichever agent you paste it into.
+    public static let cleanupPrompt = """
+    Free up disk space on this Mac. If you have a skill for this, use it.
+    1. Measure what takes up the most space. Start with what can be downloaded or built again: package and build caches, old simulators, emulators and SDKs, unused Docker data, and worktrees whose work is merged.
+    2. Show me a list with the sizes and what I would lose, and wait for my OK before you delete anything.
+    3. Leave my source code, unpushed work, settings, credentials and agent sessions alone.
+    4. When you're done, tell me how much space is free.
+    """
 }

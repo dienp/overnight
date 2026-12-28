@@ -158,6 +158,6 @@ final class EngineEdgeTests: XCTestCase {
         send("UserPromptSubmit", 0, .codex, "c"); send("UserPromptSubmit", 1, .claude, "a")
         send("StopFailure", 10, .claude, "a") { $0.error = "rate_limit" }
         send("Stop", 1000, .codex, "c"); pass(to: 1200)
-        XCTAssertFalse(notes.last!.2.contains("needs you"), "\(notes)")
+        XCTAssertFalse(notes.last!.2.contains("need"), "\(notes)")
     }
 }

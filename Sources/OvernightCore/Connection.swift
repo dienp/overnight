@@ -44,6 +44,12 @@ public struct Connections {
     /// Where Claude Code keeps its settings, sessions and transcripts.
     public var claudeFolder: String { env("CLAUDE_CONFIG_DIR") ?? home + "/.claude" }
 
+    /// The claude command, to ask for its version.
+    public var claudeCommand: String? {
+        [home + "/.local/bin/claude", home + "/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
+            .first { access($0, X_OK) == 0 }
+    }
+
     public func file(_ a: Agent) -> String {
         switch a {
         case .claude: return claudeFolder + "/settings.json"

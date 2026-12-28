@@ -3,13 +3,13 @@ import XCTest
 
 final class SettingsTests: XCTestCase {
     func testOutOfRangeAndMissingValues() {
-        let s = Settings(json: ["idle_minutes": 0, "battery_floor": 1, "stop_at": "25:99", "cleanup_prompt": "  ", "mode": "night"])
+        let s = Settings(json: ["idle_minutes": 0, "battery_floor": 1, "stop_at": "25:99", "mode": "night"])
         XCTAssertEqual(s.idleMinutes, 1)
         XCTAssertEqual(s.batteryFloor, 10)
         XCTAssertEqual(s.stopAt, 480)
         XCTAssertEqual(s.heatLimit, 45)
+        XCTAssertTrue(s.heatLidOnly)
         XCTAssertEqual(Settings(json: ["heat_limit": 90]).heatLimit, 60)
-        XCTAssertEqual(s.cleanupPrompt, Settings.defaultCleanupPrompt)
         XCTAssertEqual(s.mode, .night)
         XCTAssertTrue(s.checkUpdates)
         XCTAssertFalse(s.installUpdates)
@@ -21,6 +21,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(s.onMac(.asks))
         s.setPhone(.disk, false)
         s.heatLimit = 50
+        s.heatLidOnly = false
         s.asksInMenuBar = false
         s.ntfyURL = "https://ntfy.sh/x"
         s.stopAt = 7 * 60 + 5

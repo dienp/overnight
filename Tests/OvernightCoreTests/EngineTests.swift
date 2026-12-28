@@ -20,6 +20,7 @@ final class EngineTests: XCTestCase {
     private var released = 0
     private var slept = 0
     private var log: [String] = []
+    private var words: [String] = []
     private var notes: [(alert: Alert, title: String, body: String)] = []
     private var ticks = 0
     private var e: Engine!
@@ -41,8 +42,14 @@ final class EngineTests: XCTestCase {
         w.setHold = { [unowned self] in hold = $0 }
         w.release = { [unowned self] in hold = false; released += 1 }
         w.sleep = { [unowned self] in slept += 1 }
-        w.log = { [unowned self] kind, _, _ in log.append(kind) }
-        w.notify = { [unowned self] in notes.append(($0, $1, $2)) }
+        w.log = { [unowned self] kind, text, _ in log.append(kind); words.append(text) }
+        // Whatever happens, a notification is short and names no agent.
+        w.notify = { [unowned self] in
+            XCTAssertLessThanOrEqual($1.count, 32, $1)
+            XCTAssertLessThanOrEqual($2.count, 80, $2)
+            for name in ["Claude", "Codex", "Grok", "Cursor"] { XCTAssertFalse(($1 + $2).contains(name), "\($1): \($2)") }
+            notes.append(($0, $1, $2))
+        }
         var s = Settings()
         s.stopEnabled = false
         e = Engine(world: w, settings: s)
@@ -83,7 +90,7 @@ final class EngineTests: XCTestCase {
         XCTAssertTrue(hold, "a minute longer, in case it goes on")
         pass(to: 4125)
         XCTAssertFalse(hold)
-        XCTAssertEqual(notes.map(\.title), ["Claude and Codex are done"])
+        XCTAssertEqual(notes.map(\.title), ["Work is done"])
         XCTAssertEqual(log, ["claude_active", "arm", "hold_on", "claude_active", "battery", "battery", "claude_idle", "hold_off"])
         XCTAssertTrue(e.armed)
         // It wakes for a scheduled job and works again.
@@ -113,7 +120,7 @@ final class EngineTests: XCTestCase {
         send("UserPromptSubmit", 1000)
         send("Stop", 1500)
         pass(to: 2000)
-        XCTAssertEqual(notes.map(\.body), ["Nothing is left running."])
+        XCTAssertEqual(notes.map(\.body), ["Nothing else is running."])
     }
 
     func testDoneIsSaidWhileTheMacIsStillAwake() {
@@ -144,6 +151,9 @@ final class EngineTests: XCTestCase {
         e.tick()
         XCTAssertTrue(e.armed, "busy, but at 36 degrees")
         thermal = .critical
+        e.tick()
+        XCTAssertTrue(e.armed, "the lid is open")
+        lid = true
         e.tick()
         XCTAssertFalse(e.armed)
         thermal = .nominal
@@ -210,7 +220,7 @@ final class EngineTests: XCTestCase {
         send("Stop", 8000)
         pass(to: 9000)
         XCTAssertEqual(notes.map(\.alert), [.asks, .done])
-        XCTAssertTrue(notes.last!.body.hasSuffix("Another session still needs you."))
+        XCTAssertTrue(notes.last!.body.contains("1 needs you."))
     }
 
     func testSleepNowEndsAtADeskWithTheLidShut() {
@@ -323,13 +333,14 @@ final class EngineTests: XCTestCase {
         send("UserPromptSubmit", 0) { $0.cwd = "/secret/project" }
         send("PermissionRequest", 10) { $0.cwd = "/secret/project" }
         pass(to: 100)
-        XCTAssertEqual(notes.map(\.title), ["Claude needs your approval"])
+        XCTAssertEqual(notes.map(\.title), ["A session needs approval"])
         XCTAssertFalse(notes[0].body.contains("project"))
     }
 
     func testTheHeatLimitIsYours() {
         e.settings.mode = .night
         e.settings.heatLimit = 42
+        lid = true
         e.arm()
         XCTAssertEqual(e.next, t0 + 180, "six degrees to go")
         heat = 41.4
@@ -340,7 +351,7 @@ final class EngineTests: XCTestCase {
         pass(to: 300)
         XCTAssertFalse(e.armed || hold)
         XCTAssertEqual(notes.map(\.alert), [.guardTripped])
-        XCTAssertTrue(notes[0].body.contains(Mac.degrees(42)), notes[0].body)
+        XCTAssertEqual(notes[0].title, "Too hot: \(Mac.degrees(42))")
         e.settings.thermalGuard = false
         heat = 70
         e.arm()
@@ -356,6 +367,54 @@ final class EngineTests: XCTestCase {
         XCTAssertFalse(hold)
     }
 
+    func testTheHeatLimitWaitsForTheLid() {
+        e.settings.mode = .night
+        e.arm()
+        XCTAssertEqual(e.next, t0 + 900, "only the wait for work: nothing to watch while the lid is open")
+        heat = 47
+        pass(to: 3700)
+        e.tick()
+        XCTAssertTrue(hold)
+        XCTAssertTrue(notes.isEmpty)
+        XCTAssertTrue(e.status.detail.contains(Mac.degrees(47)), "closing it now would end the run: \(e.status.detail)")
+        XCTAssertFalse(e.status.detail.contains("can close"))
+        // It cooled down, so closing the lid is fine, and the watch starts.
+        heat = 41
+        now += 31
+        e.tick()
+        XCTAssertTrue(e.status.detail.contains("can close"))
+        lid = true
+        e.tick()
+        XCTAssertTrue(hold)
+        XCTAssertEqual(e.next.timeIntervalSince(now), 120, accuracy: 0.1)
+        // Opened in time, it goes on. Closed while hot, it ends.
+        lid = false
+        heat = 46
+        now += 120
+        e.tick()
+        XCTAssertTrue(hold)
+        lid = true
+        e.tick()
+        XCTAssertFalse(e.armed || hold)
+        XCTAssertEqual(notes.map(\.alert), [.guardTripped])
+        XCTAssertTrue(words.last!.contains("with the lid closed"), words.last!)
+        // A Mac without a lid has nothing to close.
+        lid = nil
+        e.arm()
+        XCTAssertTrue(hold)
+        // Counting always, it doesn't wait for the lid.
+        lid = false
+        e.settings.heatLidOnly = false
+        now += 31
+        e.tick()
+        XCTAssertFalse(e.armed || hold)
+        XCTAssertFalse(words.last!.contains("lid"), words.last!)
+        heat = 41
+        now += 31
+        e.arm()
+        XCTAssertEqual(e.next.timeIntervalSince(now), 120, accuracy: 0.1, "watched with the lid open too")
+    }
+
     /// Ten sessions that ask every few minutes, all night.
     func testManySessionsMakeAFewNotifications() {
         e.settings.mode = .night
@@ -365,11 +424,11 @@ final class EngineTests: XCTestCase {
             let t = 60 + Double(round) * 300
             send("PermissionRequest", t, session: "s\(round % 10)") { $0.tool = "Bash" }
         }
-        XCTAssertEqual(notes.first?.title, "Claude needs your approval")
-        XCTAssertEqual(notes.first?.body, "It can\u{2019}t go on until you allow something. 9 others are still working.")
+        XCTAssertEqual(notes.first?.title, "A session needs approval")
+        XCTAssertEqual(notes.first?.body, "9 working.")
         XCTAssertLessThanOrEqual(notes.count, 11, "8 hours: at once, after 10 and 30 minutes, then hourly")
         XCTAssertGreaterThanOrEqual(notes.count, 4)
-        XCTAssertTrue(notes[1].title.hasSuffix("Claude sessions need you"), notes[1].title)
+        XCTAssertTrue(notes[1].title.hasSuffix(" sessions need you"), notes[1].title)
     }
 
     func testQuestionsAreQuietWhileYouAreHere() {
@@ -384,7 +443,7 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(e.waiting(since: t0 + 150), 0, "you've looked since")
         // You leave without answering it.
         pass(to: 460)
-        XCTAssertEqual(notes.map(\.title), ["Claude needs your approval"])
+        XCTAssertEqual(notes.map(\.title), ["A session needs approval"])
         // You're back and answer.
         input = now
         send("UserPromptSubmit", 470)
@@ -424,8 +483,8 @@ final class EngineTests: XCTestCase {
         while hold { now = e.next; e.tick() }
         XCTAssertLessThan(now, t0 + 1300)
         XCTAssertEqual(notes.count, 2, "before the ten minutes are over")
-        XCTAssertEqual(notes[1].title, "2 Claude sessions need you")
-        XCTAssertTrue(notes[1].body.hasSuffix("so the Mac can sleep now."), notes[1].body)
+        XCTAssertEqual(notes[1].title, "2 sessions need you")
+        XCTAssertEqual(notes[1].body, "1 done. The Mac can sleep now.")
     }
 
     func testARunThatEndsEarlySaysWhatItLeaves() {
@@ -433,6 +492,7 @@ final class EngineTests: XCTestCase {
         e.arm()
         power = Power(onAC: false, percent: 5)
         e.tick()
-        XCTAssertTrue(notes[0].body.hasSuffix("Sessions: 1 still working."), notes[0].body)
+        XCTAssertEqual(notes[0].title, "Battery at 5%")
+        XCTAssertEqual(notes[0].body, "The Mac can sleep now. 1 working.")
     }
 }

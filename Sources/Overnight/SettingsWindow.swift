@@ -61,7 +61,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSTex
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// Back from Claude, or wherever you changed something.
+    /// Back from an agent, or wherever you changed something.
     func windowDidBecomeKey(_: Notification) {
         c.readStatuses()
         refresh()
@@ -234,13 +234,16 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSTex
                 if i < limits.count { $0.heatLimit = limits[i] }
             }
         }
+        let closed = toggle("Only while the lid is closed", s.heatLidOnly) { [unowned self] on in c.change { $0.heatLidOnly = on } }
+        closed.isEnabled = s.thermalGuard
+        let only = item("Only while the lid is closed", closed)
         guard let now = heat else {
-            return item("The Mac gets hotter than", more: [note("This Mac doesn\u{2019}t report its temperature, so Overnight goes by macOS\u{2019}s own heat warning.")], m)
+            return stack([item("The Mac gets hotter than", more: [note("This Mac doesn\u{2019}t report its temperature, so Overnight goes by macOS\u{2019}s own heat warning.")], m), only], spacing: 9).filled()
         }
         let near = s.thermalGuard && now > Double(s.heatLimit) - 4
         let top = item("The Mac gets hotter than", more: [note("It\u{2019}s \(Mac.degrees(now)) now.", near ? .warn : .good)], m)
         let meter = Meter(Heat.scale(now), limit: s.thermalGuard ? Heat.scale(Double(s.heatLimit)) : nil, near ? .warn : .good, grows: turning)
-        let all = stack([top, meter, note("Measured at the battery, which heat wears out. \(Mac.degrees(45)) is a good limit for most people. The chip runs much hotter than this and protects itself.")], spacing: 9)
+        let all = stack([top, meter, note("Measured at the battery, which heat wears out. \(Mac.degrees(45)) is a good limit for most people. The chip runs much hotter than this and protects itself."), only], spacing: 9)
         return all.filled()
     }
 
@@ -292,16 +295,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSTex
             return [stack([label("Claude won\u{2019}t go on after a usage limit"), note("Your organization turned auto-continue off.")], spacing: 3)]
         }
         let b = button("Copy Prompt") { [unowned self] in
-            Self.copyPrompt()
-            message["prompt"] = "Copied. Paste it into a Claude session. It shows you each change before it makes it."
+            copyText(Self.resume)
+            message["prompt"] = "Copied. Paste it into any agent. It shows you each change before it makes it."
             refresh()
         }
         return [item("Claude won\u{2019}t go on after a usage limit", more: [note(message["prompt"] ?? why, message["prompt"] == nil ? .warn : .good)], b)]
-    }
-
-    static func copyPrompt() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(resume, forType: .string)
     }
 
     static let resume = """
@@ -316,8 +314,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSTex
     // MARK: Notifications
 
     private static let alerts: [(Alert, String)] = [
-        (.asks, "An agent asks you something or needs approval"), (.done, "The work is done, after 5 minutes or more"),
-        (.limitHit, "Claude pauses on a usage limit"), (.limitMissed, "An agent stops and needs you to go on"),
+        (.asks, "A session has a question or needs approval"), (.done, "The work is done, after 5 minutes or more"),
+        (.limitHit, "A session pauses on a usage limit"), (.limitMissed, "A session stops and needs you to go on"),
         (.stopTime, "The stop time is reached"), (.guardTripped, "The battery is low, or the Mac is hot"),
         (.helper, "Overnight stops early"), (.sleepOutside, "Something else changes the sleep setting"), (.disk, "Disk space is low"),
     ]
@@ -353,8 +351,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSTex
             topic.setAccessibilityLabel("ntfy topic")
             topic.setContentHuggingPriority(.init(1), for: .horizontal)
             let copy = button("Copy Topic Name") { [unowned self] in
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(Phone.split(c.engine.settings.ntfyURL)?.topic ?? "", forType: .string)
+                copyText(Phone.split(c.engine.settings.ntfyURL)?.topic ?? "")
             }
             phone += [stack([stack([topic, copy], .horizontal), note("Subscribe to this topic in the ntfy app. Keep the random name: anyone who knows it can read your alerts.")], spacing: 6).filled(),
                       option("Only when I\u{2019}m away", more: "The lid is closed, or there was no input for 5 minutes.", s.phoneOnlyWhenAway) { [unowned self] on in c.change { $0.phoneOnlyWhenAway = on } },
@@ -371,20 +368,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSTex
         window.makeFirstResponder(nil)
         message["phone"] = "Sending…"
         refresh()
-        Phone.send(c.engine.settings.ntfyURL, "Overnight can reach your phone", "This is a test. Real alerts look like this.") { [weak self] failure in
+        Phone.send(c.engine.settings.ntfyURL, "Test alert", "Overnight can reach your phone.") { [weak self] failure in
             self?.message["phone"] = failure ?? "Sent. Check your phone."
             self?.refresh()
         }
     }
 
     func controlTextDidEndEditing(_ n: Notification) {
-        guard let f = n.object as? NSTextField else { return }
-        let text = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        switch f.identifier?.rawValue {
-        case "topic": c.change { $0.ntfyURL = text }
-        case "prompt": c.change { $0.cleanupPrompt = text.isEmpty ? Settings.defaultCleanupPrompt : text }
-        default: break
-        }
+        guard let f = n.object as? NSTextField, f.identifier?.rawValue == "topic" else { return }
+        c.change { $0.ntfyURL = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
     // MARK: Storage
@@ -408,23 +400,19 @@ final class SettingsWindow: NSObject, NSWindowDelegate, NSToolbarDelegate, NSTex
         } else {
             piles.append(row(note("Measures caches, simulators, worktrees and agents\u{2019} data. It can take a minute."), scan))
         }
-        let prompt = NSTextField(string: e.settings.cleanupPrompt)
-        prompt.identifier = .init("prompt")
-        prompt.delegate = self
-        prompt.setAccessibilityLabel("Request to Claude")
-        let ask = button("Ask Claude to Clean Up") { [unowned self] in
-            window.makeFirstResponder(nil)
-            c.cleanUp { [weak self] failure in
-                self?.message["cleanup"] = failure
-                self?.refresh()
-            }
+        let copied = message["cleanup"]
+        let copy = button("Copy Prompt") { [unowned self] in
+            copyText(Storage.cleanupPrompt)
+            message["cleanup"] = "Copied. Paste it into any agent."
+            refresh()
         }
         return group("This Mac", [
             stack([row(head("\(Engine.gb(e.disk.free)) free"), label("of \(Engine.gb(e.disk.total))", 12, .regular, .secondaryLabelColor, lines: 1)), bar], spacing: 6).filled(),
             item("Warn me below", menu([10, 20, 30, 50, 100, 200], e.settings.storageWarnGB, " GB") { [unowned self] v in c.change { $0.storageWarnGB = v } }),
         ]) + group("What\u{2019}s piling up", piles) + group("Clean up", [
-            prompt, row(note("Opens Claude Code in Terminal with this request, so you can watch it work. Overnight itself never deletes anything."), ask),
-        ] + trouble("cleanup"))
+            label(Storage.cleanupPrompt, 12, .regular, .secondaryLabelColor),
+            row(copied.map { note($0, .good) } ?? note("Works with any agent. Overnight itself never deletes anything."), copy),
+        ])
     }
 
     // MARK: Log

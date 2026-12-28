@@ -24,7 +24,7 @@ A good night: the agents finish; the Mac sleeps once nothing is left to do; the 
 
 ## Positioning
 
-Overnight knows what the agents are doing because they tell it, through their own lifecycle hooks. It holds the Mac awake while a session works, and lets go when every session is done, waiting for the user, paused or stopped. It treats every agent the same way. Codex, Grok Build and Cursor are marked **Experimental**, because support for them is newer and less tested than for Claude Code. It does this with one admin password per night and nothing installed system-wide.
+Overnight knows what the agents are doing because they tell it, through their own lifecycle hooks. It holds the Mac awake while a session works, and lets go when every session is done, waiting for the user, paused or stopped. It treats every agent the same way: what it says and offers works with any of them, and it names one only where that agent's own settings are the subject. Codex, Grok Build and Cursor are marked **Experimental**, because support for them is newer and less tested than for Claude Code. It does this with one admin password per night and nothing installed system-wide.
 
 ## Operating Context
 
@@ -38,31 +38,31 @@ Overnight knows what the agents are doing because they tell it, through their ow
 
 Capabilities today:
 - Keep awake with the lid closed, in two modes: **While agents work** and **All night**. Each has an optional **Stop at** time.
-- Guards: battery (sleep below 10% by default), heat (sleep at 45 °C by default, from 38 to 55 °C or no limit), and stop time. The popover shows both readings next to their limits. Heat is measured at the battery, because that's the part it harms. The root helper also has its own failsafe at 8% battery.
+- Guards: battery (sleep below 10% by default), heat (only while the lid is closed, unless you turn that off: sleep at 45 °C by default, from 38 to 55 °C or no limit), and stop time. The popover shows both readings next to their limits. Heat is measured at the battery, because that's the part it harms. The root helper also has its own failsafe at 8% battery.
 - Connections for Claude Code, Codex, Grok Build in the terminal, and the Grok Build app together with Cursor. The last one reports starts, ends and errors of turns, but not questions or approvals.
 - With no agent connected, Overnight can only stay awake until the stop time or until the user stops it. The popover says so and offers a **Connect…** button. With some connected, it points out one that's on the Mac but isn't, until the user connects it or says they don't use it.
 - A session list, up to six, with what needs the user first. Clicking one brings its app to the front.
-- Usage limits: a paused session counts as not working, so in While agents work the Mac doesn't stay up for a reset. Overnight says so if Claude didn't continue. While Claude is connected, it checks whether auto-continue is on, and only if it isn't does it offer a prompt that has Claude fix it. Without Claude connected it says nothing about it.
-- Notifications: nine kinds, each with its own Mac and Phone switch, all on by default. With many sessions they stay few: at the Mac, questions only show as a number next to the moon. While the user is away, one notification sums up all sessions, at once and then after 10, 30 and every 60 minutes if there's news, and once more before the Mac sleeps. A new one takes the place of the last.
+- Usage limits: a paused session counts as not working, so in While agents work the Mac doesn't stay up for a reset. Overnight says so if Claude didn't continue. While Claude is connected, it checks whether auto-continue is on, and only if it isn't does it offer a prompt that has any agent fix it. Without Claude connected it says nothing about it.
+- Notifications: nine kinds, each with its own Mac and Phone switch, all on by default. With many sessions they stay few: at the Mac, questions only show as a number next to the moon. While the user is away, one notification sums up all sessions, at once and then after 10, 30 and every 60 minutes if there's news, and once more before the Mac sleeps. A new one takes the place of the last. They're short (a title of a few words and one line) and name no agent, session or project.
 - Morning summary: the top of the popover shows the last run for up to 16 hours after it ended: its times, how it ended, how long agents worked, how long the Mac was held awake, and the battery change.
-- Outside changes: if something else turns sleep back on mid-hold, the helper puts the hold back within about 30 seconds and the user is told. If something turns sleep off outside a run, the user is told the guards aren't watching.
-- Storage: a free-space warning, a measure of common space hogs, and **Ask Claude to Clean Up**, which opens Claude Code in Terminal. This part works with Claude Code only.
+- Outside changes: if something else turns sleep back on mid-hold, the helper puts the hold back within about 30 seconds and the user is told. If something turns sleep off outside a run, the user is told, and the popover says how to turn it back on.
+- Storage: a free-space warning, a measure of common space hogs, and a fixed prompt to copy into any agent, which lists what it found and asks before it deletes anything.
 - Log: a summary of the last run and a timeline of the last 48 hours.
 - Phone alerts through ntfy: the notifications the user picks for the phone, sent only while they're away by default (lid closed without an external display, or no input for 5 minutes). Claude's own phone push needs Remote Control, which organizations can turn off (the author's has), so Overnight doesn't rely on it.
 - Updates: checks GitHub every 6 hours, says when a version is out, and installs it from the popover's **Update** button. **Install updates automatically** is off by default. Neither restarts the app during a run.
 
 Binding constraints (confirmed):
 - **No permanent root.** Never install sudoers rules, launch daemons or anything system-wide. A root helper is started through the macOS admin prompt, once per run, and exits when released or when the app quits.
-- **Never deletes the user's files.** Cleanup is always handed to Claude in Terminal, where the user can watch and answer.
+- **Never deletes the user's files.** Cleanup is a prompt for the user's own agent, which has to ask first.
 - **Changes an agent's settings only on the user's click**, keeps the rest of the file as it is, saves a copy first, and can take its hooks out again.
-- **Never stores prompts or replies.** The hook drops them as it reads. Notifications never name a session or project.
+- **Never stores prompts or replies.** The hook drops them as it reads. Notifications never name an agent, session or project.
 - **Never holds an agent up.** The hook takes about 2 ms and can't block a turn.
 - **Stays light.** Nothing polls, and animations run in the window server. Running all night costs next to nothing, and views exist only while they're on screen.
 - **macOS only.**
 - **The Mac's safety comes first.** When goals conflict, the battery and heat guards win, even if an agent is mid-task.
 
 Terminology (use consistently):
-- *agent* for the product that works, *session* for one conversation with it. Name the agent when it's known.
+- *agent* for the product that works, *session* for one conversation with it. In the app, name the agent when it's known. In notifications, don't.
 - *connected* for an agent that reports to Overnight.
 - Session states, in the words of the list: *working*, *finishing*, *in background*, *asking you*, *needs approval*, *paused*, *stopped*. A finished session shows the time it finished.
 - *paused* means a usage limit that should end by itself. *stopped* means it needs the user to go on.

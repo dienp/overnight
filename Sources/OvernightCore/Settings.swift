@@ -47,11 +47,13 @@ public struct Settings: Equatable {
     /// Hotter than this, in °C at the battery, the Mac may sleep. Batteries
     /// wear out fast above 45.
     public var heatLimit = 45
+    /// The limit counts only while the lid is closed. An open Mac gets rid of
+    /// its heat, and you're there to notice.
+    public var heatLidOnly = true
     /// The alerts switched off, one bit each, for the Mac and the phone.
     private var macOff: UInt16 = 0
     private var phoneOff: UInt16 = 0
     public var storageWarnGB = 30
-    public var cleanupPrompt = Settings.defaultCleanupPrompt
     public var phoneAlerts = false
     public var ntfyURL = ""
     public var phoneOnlyWhenAway = true
@@ -64,10 +66,9 @@ public struct Settings: Equatable {
     public var checkUpdates = true
     public var installUpdates = false
 
-    public static let defaultCleanupPrompt =
-        "Free up disk space on this Mac. Use the disk-cleanup skill if you have it."
-
     public init() {}
+
+    public func overheats(_ celsius: Double) -> Bool { thermalGuard && celsius.rounded() >= Double(heatLimit) }
 
     public func onMac(_ a: Alert) -> Bool { macOff & a.bit == 0 }
     public func onPhone(_ a: Alert) -> Bool { phoneOff & a.bit == 0 }
@@ -88,8 +89,8 @@ public struct Settings: Equatable {
         batteryFloor = int("battery_floor", 10...90, batteryFloor) // the helper lets go at 8% by itself
         thermalGuard = bool("thermal_guard", true)
         heatLimit = int("heat_limit", 35...60, heatLimit)
+        heatLidOnly = bool("heat_lid_only", true)
         storageWarnGB = int("storage_warn_gb", 1...4000, storageWarnGB)
-        if let p = json["cleanup_prompt"] as? String, !p.allSatisfy(\.isWhitespace) { cleanupPrompt = p }
         phoneAlerts = bool("phone_alerts", false)
         ntfyURL = (json["ntfy_url"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         phoneOnlyWhenAway = bool("phone_only_when_away", true)
@@ -118,7 +119,8 @@ public struct Settings: Equatable {
         return [
             "mode": mode.rawValue, "stop_enabled": stopEnabled, "stop_at": Self.text(minutes: stopAt),
             "idle_minutes": idleMinutes, "battery_floor": batteryFloor, "thermal_guard": thermalGuard, "heat_limit": heatLimit,
-            "alerts": alerts, "storage_warn_gb": storageWarnGB, "cleanup_prompt": cleanupPrompt,
+            "heat_lid_only": heatLidOnly,
+            "alerts": alerts, "storage_warn_gb": storageWarnGB,
             "phone_alerts": phoneAlerts, "ntfy_url": ntfyURL, "phone_only_when_away": phoneOnlyWhenAway,
             "asks_in_menu_bar": asksInMenuBar,
             "armed_before": armedBefore, "check_updates": checkUpdates, "install_updates": installUpdates,

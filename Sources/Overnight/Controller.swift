@@ -300,7 +300,7 @@ final class Controller: NSObject, NSApplicationDelegate, UNUserNotificationCente
         guard a == .claude else { return finish(true) }
         // Only a recent Claude Code knows every event; ask each one here.
         var versions = Running.claude(connections.claudeFolder).versions
-        guard let claude = Storage.claude(home: home) else { return finish(Connections.knowsInterrupt(versions)) }
+        guard let claude = connections.claudeCommand else { return finish(Connections.knowsInterrupt(versions)) }
         Command.run(claude, ["--version"]) { _, out, _ in
             if let v = out.split(separator: " ").first { versions.append(String(v)) }
             finish(Connections.knowsInterrupt(versions))
@@ -375,14 +375,6 @@ final class Controller: NSObject, NSApplicationDelegate, UNUserNotificationCente
         }
     }
 
-    /// `done` gets nil, or what went wrong.
-    func cleanUp(done: @escaping (String?) -> Void) {
-        Storage.cleanUp(home: home, data: data, prompt: engine.settings.cleanupPrompt) { [log] failure in
-            if failure == nil { log.append("cleanup", "Asked Claude to free up disk space") }
-            done(failure)
-        }
-    }
-
     var popoverOpen: Bool { menuBar.isOpen }
     func openPopover() { menuBar.open() }
 }
@@ -436,7 +428,7 @@ final class Updates {
         c.log.append("update_available", "Overnight \(r.version) is available")
         if !quiet {
             c.show("Overnight \(r.version) is available", c.engine.settings.installUpdates
-                ? "It installs by itself once Overnight isn\u{2019}t keeping the Mac awake." : "Open Overnight to update.")
+                ? "It installs by itself after this run." : "Open Overnight to update.")
         }
     }
 
@@ -453,7 +445,7 @@ final class Updates {
                 return c.changed()
             }
             c.log.append("updated", "Updated to \(r.version)")
-            if byItself { c.show("Overnight updated to \(r.version)", "Install updates automatically is on, in Overnight\u{2019}s settings.") }
+            if byItself { c.show("Overnight updated to \(r.version)", "It was installed automatically.") }
             Updater.relaunch(bundle: Bundle.main.bundleURL)
             NSApp.terminate(nil)
         }

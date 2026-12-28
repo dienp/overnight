@@ -47,7 +47,7 @@ Only an administrator can keep a MacBook awake with its lid closed, so Overnight
 
 Connecting an agent adds hooks to that agent's own settings file. A hook is a command the agent runs when something happens, such as a turn starting or ending. Overnight's hook writes down which session it was and what happened. It never writes down your prompts or the agent's replies.
 
-The Mac also sleeps when the battery drops below 10% or reaches 45 °C. The popover shows both readings, and you can change both limits in Settings › General. [ARCHITECTURE.md](ARCHITECTURE.md) has the details.
+The Mac also sleeps when the battery drops below 10%, or reaches 45 °C while the lid is closed. The popover shows both readings, and you can change both limits in Settings › General, or have the heat limit count with the lid open too. [ARCHITECTURE.md](ARCHITECTURE.md) has the details.
 
 A Mac kept awake in a bag gets hot, so leave it somewhere with airflow.
 

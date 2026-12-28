@@ -427,7 +427,7 @@ final class SessionTests: XCTestCase {
         s.apply(event("UserPromptSubmit", 0, session: "b"))
         s.apply(event("StopFailure", 100, session: "b") { $0.error = "server_error" })
         XCTAssertEqual(s.all[1].activity, .stopped)
-        XCTAssertEqual(s.all[1].limit?.message, "It stopped on an error (server error).")
+        XCTAssertEqual(s.all[1].limit?.message, "Error: server error.")
     }
 
     func testCodexTurnThatFailedWithoutAHook() {
@@ -437,7 +437,7 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(s.all[0].activity, .stopped)
         XCTAssertFalse(s.holding)
         s.apply(event("UserPromptSubmit", 200, .codex) { $0.transcript = "t" })
-        evidence = Evidence(ended: true, limit: LimitHit(resetsAt: t0 + 4000, message: "Codex hit a usage limit."))
+        evidence = Evidence(ended: true, limit: LimitHit(resetsAt: t0 + 4000, message: "Usage limit reached."))
         run(to: 330)
         XCTAssertEqual(s.all[0].activity, .stopped)
         XCTAssertEqual(s.all[0].limit?.resetsAt, t0 + 4000)
@@ -517,7 +517,7 @@ final class TranscriptTests: XCTestCase {
         let limit = read(#"{"message":"You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 5:02 PM.","codex_error_info":"usage_limit_exceeded"}"#)
         let c = Calendar.current.dateComponents([.hour, .minute], from: limit.limit?.resetsAt ?? .distantPast)
         XCTAssertEqual([c.hour, c.minute], [17, 2])
-        XCTAssertEqual(read(#"{"message":"x","codex_error_info":"server_overloaded"}"#).failure, "It stopped on an error (server overloaded).")
+        XCTAssertEqual(read(#"{"message":"x","codex_error_info":"server_overloaded"}"#).failure, "Error: server overloaded.")
         XCTAssertEqual(read(#"{"message":"x","codex_error_info":{"other":1}}"#).failure, "It stopped on an error.")
         XCTAssertNil(read("null").failure)
         let day = Evidence.codexReset("or try again at Jan 3rd, 2027 5:02 PM.", after: t0)

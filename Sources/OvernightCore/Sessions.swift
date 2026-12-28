@@ -227,12 +227,12 @@ public struct Sessions {
         case .failed(let usageLimit):
             s.become(usageLimit ? .paused : .stopped, m.at)
             s.limit = LimitHit(resetsAt: nil, message: usageLimit
-                ? "\(s.agent.name) hit a usage limit."
-                : "It stopped on an error\(m.error.map { " (\($0.replacingOccurrences(of: "_", with: " ")))" } ?? "").")
+                ? LimitHit.reached
+                : LimitHit.error(m.error))
         case .limitStuck:
             let hit = s.limit
             s.become(.stopped, m.at)
-            s.limit = LimitHit(resetsAt: hit?.resetsAt, message: hit?.message ?? "\(s.agent.name) hit a usage limit.")
+            s.limit = LimitHit(resetsAt: hit?.resetsAt, message: hit?.message ?? LimitHit.reached)
         case .ended: break
         }
     }
@@ -484,10 +484,10 @@ public struct Sessions {
             return
         }
         let hit = s.limit
-        guard s.agent == .claude, let reset = hit?.resetsAt else {
+        guard s.agent.resumes, let reset = hit?.resetsAt else {
             // The others don't go on by themselves, and without a reset nothing does.
-            // Claude's record can be a moment late.
-            if s.agent == .claude, now < s.since + 10 { return s.check = s.since + 10 }
+            // The record of it can be a moment late.
+            if s.agent.resumes, now < s.since + 10 { return s.check = s.since + 10 }
             s.become(.stopped, now)
             return s.limit = hit
         }

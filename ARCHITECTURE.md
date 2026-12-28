@@ -121,9 +121,9 @@ In every mode these end the run:
 
 - the stop time, 8:00 AM unless you change it
 - the battery dropping below 10% while unplugged (you can set 10% to 50%)
-- the battery reaching 45 °C (you can set 38 to 55 °C, or no limit), or macOS reporting a critical thermal state
+- while the lid is closed (or always, if you turn off Only while the lid is closed): the battery reaching 45 °C (you can set 38 to 55 °C, or no limit), or macOS reporting a critical thermal state
 
-The temperature is the battery's own reading from the I/O Registry. The battery is the part that heat wears out, and it warms slowly, so a busy minute doesn't end the night. The chip gets far hotter and protects itself. Overnight reads it whenever something happens, at most twice a minute, and otherwise every 1 to 10 minutes: the closer to the limit, the sooner. If the registry has no reading, it asks the battery's sensor through functions that IOKit exports but doesn't document. A Mac that gives neither goes by macOS's thermal state alone, and then serious is enough to end the run.
+The temperature is the battery's own reading from the I/O Registry. The battery is the part that heat wears out, and it warms slowly, so a busy minute doesn't end the night. The chip gets far hotter and protects itself. Overnight reads it whenever something happens, at most twice a minute, and otherwise, while the limit counts, every 1 to 10 minutes: the closer to the limit, the sooner. With the lid open the Mac can cool itself and you can see it, so by default heat never ends the run then. If you close the lid while the Mac is over the limit, the run ends right away, and the popover warns you about that beforehand. If the registry has no reading, it asks the battery's sensor through functions that IOKit exports but doesn't document. A Mac that gives neither goes by macOS's thermal state alone, and then serious is enough to end the run.
 
 If something else turns sleep back on during a hold, the helper puts the hold back within about 30 seconds and Overnight tells you. If something else turns sleep off while Overnight isn't keeping the Mac awake, it tells you that too, because then its battery and heat guards aren't watching.
 
@@ -139,7 +139,7 @@ A session paused on a usage limit doesn't count as working, so in While agents w
 | The `env` block in `~/.claude/settings.json` | `"CLAUDE_CODE_RETRY_WATCHDOG": "1"`, optional, keeps retrying while the servers are busy. Auto-continue doesn't need it. |
 | Claude desktop app, Code tab | The Auto-continue when limits reset checkbox on a session's usage-limit card |
 
-The Claude Code docs cover [waiting for a usage limit to reset](https://code.claude.com/docs/en/interactive-mode.md#wait-for-a-usage-limit-to-reset) and the [autoContinueAtUsageLimit setting](https://code.claude.com/docs/en/settings-reference.md#autocontinueatusagelimit). While Claude Code is connected, Overnight checks the first one, your organization's managed settings and the versions of the sessions that run now. It checks when you open the popover or Settings. Only if auto-continue is off, or a session is too old for it, does it suggest Copy Prompt, which copies a request that has Claude put it right. If your organization turned it off, it says that instead. It can't see the checkbox in the desktop app.
+The Claude Code docs cover [waiting for a usage limit to reset](https://code.claude.com/docs/en/interactive-mode.md#wait-for-a-usage-limit-to-reset) and the [autoContinueAtUsageLimit setting](https://code.claude.com/docs/en/settings-reference.md#autocontinueatusagelimit). While Claude Code is connected, Overnight checks the first one, your organization's managed settings and the versions of the sessions that run now. It checks when you open the popover or Settings. Only if auto-continue is off, or a session is too old for it, does it suggest Copy Prompt, which copies a request that any agent can carry out. If your organization turned it off, it says that instead. It can't see the checkbox in the desktop app.
 
 **Codex and Grok Build in the terminal** don't continue by themselves, so a limit counts as stopped right away. So does any agent's turn that ends on an error.
 
@@ -151,13 +151,13 @@ Each kind has a Mac and a Phone switch in Settings › Notifications. All of the
 
 | Notification | When |
 | --- | --- |
-| An agent asks you something or needs approval | It has waited 30 seconds for you, and you're away. |
+| A session has a question or needs approval | It has waited 30 seconds for you, and you're away. |
 | The work is done, after 5 minutes or more | Nothing is running any more. Shorter work sends nothing. |
-| Claude pauses on a usage limit | With the reset time. |
-| An agent stops and needs you to go on | An error, a limit that won't continue by itself, or Claude not continuing after a reset. |
+| A session pauses on a usage limit | With the reset time, and whether it goes on by itself. |
+| A session stops and needs you to go on | An error, a limit that won't continue by itself, or a session that didn't continue after a reset. |
 | The stop time is reached | The run ended. |
-| The battery is low, or the Mac is hot | The run ended. It says what the reading was, and how many sessions were working or waiting. |
-| Overnight stops early | The helper stopped unexpectedly. If it was killed and couldn't turn sleep back on, this says how to. |
+| The battery is low, or the Mac is hot | The run ended. It says the reading, and how many sessions were working or waiting. |
+| Overnight stops early | The helper stopped unexpectedly. If it was killed and couldn't turn sleep back on, it says so, and the popover says how to. |
 | Something else changes the sleep setting | On or off, outside Overnight. |
 | Disk space is low | Less than 30 GB free, unless you change it in Settings › Storage. |
 
@@ -168,7 +168,7 @@ With many sessions, one notification for each question would be noise, so they'r
 - **Before the Mac sleeps** with its lid closed, whatever is left goes out, about half a minute ahead.
 - **A new one replaces the last** about the same thing, on the Mac and in ntfy apps that support it. It's taken back when you open the popover or when nothing waits any more.
 
-When the same limit or error stops several sessions of one agent close together, you hear about it once. Notifications never name a session or project. macOS asks whether to allow them when you first connect an agent or press Keep awake tonight.
+When the same limit or error stops several sessions of one agent close together, you hear about it once. Notifications are a few words and one line, and never name an agent, session or project: "2 sessions need you", "4 working, 1 done." The popover and the log say which. macOS asks whether to allow them when you first connect an agent or press Keep awake tonight.
 
 ## Phone alerts
 
@@ -197,7 +197,6 @@ Overnight keeps its own files in `~/Library/Application Support/dev.local.overni
 | `settings.json` | Your settings |
 | `events.jsonl` | The log. When it reaches 2 MB, the older half goes. |
 | `ctl/` | The files that steer the helper |
-| `cleanup.command` | The Terminal script that Ask Claude to Clean Up runs |
 | `update-announced` | The last new version a notification went out for |
 | `instance.lock` | Locked while Overnight runs, so only one copy does |
 | `.login-default` | Marks that Open at login was turned on the first time |
@@ -237,7 +236,7 @@ Measured on an Apple silicon Mac with macOS 26:
 | The hook | About 2 ms per event |
 | The helper's memory | About 1.5 MB |
 
-Overnight reads the battery, its temperature, the lid and the sleep setting through IOKit, without running commands. It wakes up for events and deadlines only. When nothing else is due it looks once an hour, mostly for disk space, and during a run it also notes the battery every half hour and watches the temperature as described above. The popover, the menu and the Settings window exist only while they're open. While the popover or the General tab is on screen, its readings refresh every 30 seconds. Animations are Core Animation's, so the window server plays them and the app doesn't draw frames.
+Overnight reads the battery, its temperature, the lid and the sleep setting through IOKit, without running commands. It wakes up for events and deadlines only. When nothing else is due it looks once an hour, mostly for disk space, and during a run it also notes the battery every half hour and, while the heat limit counts, watches the temperature as described above. The popover, the menu and the Settings window exist only while they're open. While the popover or the General tab is on screen, its readings refresh every 30 seconds. Animations are Core Animation's, so the window server plays them and the app doesn't draw frames.
 
 ## Things to know
 

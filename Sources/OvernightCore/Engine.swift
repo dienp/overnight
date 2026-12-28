@@ -86,8 +86,8 @@ public final class Engine {
     private var holders: Set<String> = []
     /// The sessions that asked something you haven't been told about.
     private var untold: Set<String> = []
-    /// Who finished everything, until you've been told.
-    private var finished: Set<String>?
+    /// Long work ended, and you haven't been told.
+    private var finished = false
     private var toldAt = Date.distantPast
     /// Notifications since you were last at the Mac.
     private var tellings = 0
@@ -164,7 +164,7 @@ public final class Engine {
             : "The helper stopped unexpectedly. Normal sleep is back."
         end("helper_lost", text)
         error = text
-        world.notify(.helper, "Overnight stopped keeping the Mac awake", text)
+        world.notify(.helper, "Overnight stopped", externalOff ? "Sleep is still off. Open Overnight to fix it." : "Normal sleep is back.")
         tick()
     }
 
@@ -195,8 +195,7 @@ public final class Engine {
     /// The helper put a hold back that something else had undone.
     public func holdReapplied() {
         world.log("sleep_external", "Sleep was turned back on outside Overnight", power.percent)
-        world.notify(.sleepOutside, "Sleep was turned back on outside Overnight",
-                     "Overnight has put the hold back, so the lid can stay closed.")
+        world.notify(.sleepOutside, "Sleep was turned back on", "Overnight turned it off again. The lid can stay closed.")
     }
 
     // MARK: The tick
@@ -222,10 +221,10 @@ public final class Engine {
         if !working, worked > 0, sessions.all.contains(where: { Self.stuck($0) && holders.contains($0.id) }) { worked = 0 }
 
         if armed {
-            if let (alert, reason) = tripped(now) {
+            if let (alert, title, reason) = tripped(now) {
                 // In this order: the Mac may sleep as soon as it's let go.
-                world.notify(alert, "Overnight let the Mac sleep again", reason + leftBehind)
-                (untold, finished) = ([], nil)
+                world.notify(alert, title, "The Mac can sleep now." + leftBehind)
+                (untold, finished) = ([], false)
                 end("guard", reason)
             } else {
                 let grace = armedAt! + sessions.idleAfter
@@ -248,7 +247,7 @@ public final class Engine {
                 if pause != nil { by(now + 15) }
                 // A closed Mac warms by about a degree a minute at worst. The
                 // further from the limit, the longer the next look can wait.
-                if hold, settings.thermalGuard, let t = heat { by(now + min(max((Double(settings.heatLimit) - t) * 30, 60), 600)) }
+                if hold, heatCounts, let t = heat { by(now + min(max((Double(settings.heatLimit) - t) * 30, 60), 600)) }
             }
         }
         if !working, worked > 0 {
@@ -276,7 +275,7 @@ public final class Engine {
         if low, !diskLow {
             let free = Self.gb(disk.free)
             world.log("storage_low", "Only \(free) free", nil)
-            world.notify(.disk, "Disk space is getting low", "\(free) free. Open Overnight to ask Claude to clean up.")
+            world.notify(.disk, "Disk space is low", "\(free) left. Overnight has a cleanup prompt.")
         }
         diskLow = low
     }
@@ -295,7 +294,7 @@ public final class Engine {
                 workedBy = workingNames
             }
             worked = 0
-            finished = nil
+            finished = false
             world.log("claude_active", "\(who(workedBy)) working", nil)
         } else {
             workEnded = now
@@ -306,12 +305,7 @@ public final class Engine {
 
     private func done() {
         // Quick replies you're watching aren't worth a notification.
-        if worked >= Self.doneAfterWork {
-            // An agent whose only sessions wait for you isn't done.
-            let stuck = Set(sessions.all.lazy.filter(Self.stuck).map(\.name))
-            let names = workedBy.subtracting(stuck.subtracting(sessions.all.lazy.filter { !Self.stuck($0) }.map(\.name)))
-            finished = names.isEmpty ? workedBy : names
-        }
+        if worked >= Self.doneAfterWork { finished = true }
         worked = 0
     }
 
@@ -319,28 +313,36 @@ public final class Engine {
 
     private func now(isPast t: Date) -> Bool { world.now() >= t }
 
-    /// The reason to stop keeping the Mac awake, worded to read right now and
-    /// in the morning.
-    private func tripped(_ now: Date) -> (Alert, String)? {
-        if let t = stopsAt, now >= t { return (.stopTime, "Reached your \(Mac.clock(t)) stop time.") }
+    /// Why to stop keeping the Mac awake: in short for the notification, and
+    /// worded to read in the morning.
+    private func tripped(_ now: Date) -> (Alert, String, String)? {
+        if let t = stopsAt, now >= t { return (.stopTime, "Stop time reached", "Reached your \(Mac.clock(t)) stop time.") }
         if let p = power.percent, !power.onAC, p < settings.batteryFloor {
-            return (.guardTripped, "The battery dropped to \(p)%, below your \(settings.batteryFloor)% floor.")
+            return (.guardTripped, "Battery at \(p)%", "The battery dropped to \(p)%, below your \(settings.batteryFloor)% floor.")
         }
-        if settings.thermalGuard {
-            // Read at most twice a minute, however much the agents report.
-            if now >= warmth.at + 30 || now < warmth.at { warmth = (world.heat(), now) }
-            if let t = heat, t.rounded() >= Double(settings.heatLimit) {
-                return (.guardTripped, "The Mac reached \(Mac.degrees(t)). Your limit is \(Mac.degrees(Double(settings.heatLimit))).")
-            }
-            // macOS's own word, which counts for more when there's no reading.
-            let state = world.thermal()
-            if state == .critical || state == .serious && heat == nil { return (.guardTripped, "macOS reported that the Mac was too hot.") }
-        }
-        return nil
+        // Read at most twice a minute, however much the agents report.
+        if settings.thermalGuard, now >= warmth.at + 30 || now < warmth.at { warmth = (world.heat(), now) }
+        guard heatCounts, tooHot else { return nil }
+        let closed = lid == true ? " with the lid closed" : ""
+        return (.guardTripped, overLimit.map { "Too hot: \($0)" } ?? "Too hot", overLimit.map { "The Mac reached \($0)\(closed). Your limit is \(Mac.degrees(Double(settings.heatLimit)))." }
+            ?? "macOS reported that the Mac was too hot\(closed).")
     }
 
-    /// The last reading while the heat limit was watched.
+    /// The last reading while there's a heat limit.
     private var heat: Double? { settings.thermalGuard ? warmth.celsius : nil }
+
+    /// The heat may end the run as things are now.
+    private var heatCounts: Bool { settings.thermalGuard && (lid == true || !settings.heatLidOnly) }
+
+    /// The reading, when it's at the limit or over it.
+    private var overLimit: String? { heat.flatMap { settings.overheats($0) ? Mac.degrees($0) : nil } }
+
+    /// Too hot to keep awake. macOS's own word counts for more when there's no reading.
+    private var tooHot: Bool {
+        guard settings.thermalGuard else { return false }
+        let state = world.thermal()
+        return overLimit != nil || state == .critical || state == .serious && heat == nil
+    }
 
     private func stillPausing() -> Bool {
         guard var p = pause else { return false }
@@ -384,9 +386,7 @@ public final class Engine {
         let off = sleepDisabled && !armed && !releasing
         if off, !externalOff {
             world.log("sleep_external", "Sleep was turned off outside Overnight", power.percent)
-            world.notify(.sleepOutside, "Sleep was turned off outside Overnight",
-                         "Closing the lid won't sleep the Mac, and Overnight's battery and heat guards aren't watching. "
-                             + "To undo it, run sudo pmset -a disablesleep 0 in Terminal.")
+            world.notify(.sleepOutside, "Sleep is turned off", "Not by Overnight. Closing the lid won\u{2019}t sleep the Mac.")
         }
         externalOff = off
     }
@@ -416,8 +416,8 @@ public final class Engine {
             world.withdraw()
         }
         if !settings.wants(.asks) { untold = [] }
-        if !settings.wants(.done) { finished = nil }
-        guard !untold.isEmpty || finished != nil else { return }
+        if !settings.wants(.done) { finished = false }
+        guard !untold.isEmpty || finished else { return }
         let idle = world.inputIdle() ?? 0, away = away
         if !away {
             tellings = 0
@@ -427,7 +427,7 @@ public final class Engine {
                 untold.subtract(seen)
                 // If you leave before you answer, you still hear about it.
                 if !untold.isEmpty { by(now + max(Self.awayAfter - idle, 1)) }
-                if finished == nil { return }
+                if !finished { return }
             }
         }
         // With the lid shut the Mac sleeps as soon as it may, and then says nothing.
@@ -447,47 +447,49 @@ public final class Engine {
         let others = sessions.all.filter { s in s.holds && !asked.contains { $0.id == s.id } }.count
         // At the Mac the questions stay in the menu bar.
         let quietly = !away && settings.asksInMenuBar
-        if let finished, untold.isEmpty || quietly {
+        if finished, untold.isEmpty || quietly {
             let waiting = sessions.all.filter { $0.asks || $0.activity == .stopped }.count
-            world.notify(.done, "\(who(finished)) done", rest(0, quiet > 1 ? quiet : 0)
-                + (waiting == 0 ? "" : waiting == 1 ? " Another session still needs you." : " \(waiting) other sessions still need you."))
+            world.notify(.done, "Work is done", counts(0, quiet > 1 ? quiet : 0, waiting))
         } else {
-            let (title, body) = Self.words(asked)
-            world.log("claude_asks", title, nil)
-            world.notify(.asks, title, "\(body) \(rest(others, quiet))")
+            let (names, many) = list(Set(asked.map(\.name)))
+            world.log("claude_asks", "\(names) need\(many ? "" : "s") you", nil)
+            world.notify(.asks, asked.count > 1 ? "\(asked.count) sessions need you"
+                : asked.first?.activity == .approval ? "A session needs approval" : "A session has a question", counts(others, quiet, 0))
             saidAsking = true
         }
         if !quietly { untold = [] }
-        finished = nil
+        finished = false
         toldAt = now
         tellings += 1
     }
 
-    private static func words(_ asking: [Session]) -> (String, String) {
-        let n = asking.count, approvals = asking.lazy.filter { $0.activity == .approval }.count
-        let agents = Dictionary(grouping: asking, by: \.name).map { ($0.key, $0.value.count) }.sorted { ($1.1, $0.0) < ($0.1, $1.0) }
-        if n == 1 {
-            return approvals == 1 ? ("\(agents[0].0) needs your approval", "It can\u{2019}t go on until you allow something.")
-                : ("\(agents[0].0) is asking you something", "It can\u{2019}t go on until you reply.")
-        }
-        let what = approvals == n ? "They wait for your approval." : approvals == 0 ? "They wait for your answer." : "They wait for an answer or approval."
-        return agents.count == 1 ? ("\(n) \(agents[0].0) sessions need you", what)
-            : ("\(n) sessions need you", agents.map { "\($0.0) \($0.1)" }.joined(separator: ", ") + ".")
+    /// "2 working, 4 done, 1 needs you."
+    private static func tally(_ working: Int, _ done: Int, _ waiting: Int) -> String {
+        let parts = [working == 0 ? nil : "\(working) working", done == 0 ? nil : "\(done) done",
+                     waiting == 0 ? nil : "\(waiting) need\(waiting == 1 ? "s" : "") you"].compactMap { $0 }
+        return parts.isEmpty ? "" : parts.joined(separator: ", ") + "."
     }
 
-    /// "2 others are still working, 4 finished."
-    private func rest(_ others: Int, _ finished: Int) -> String {
-        let done = finished == 0 ? "" : "\(finished) finished"
-        if others > 0 { return "\(others) \(others == 1 ? "other is" : "others are") still working\(done.isEmpty ? "" : ", \(done)")." }
+    /// The other sessions, and whether the Mac may sleep.
+    private func counts(_ working: Int, _ done: Int, _ waiting: Int) -> String {
+        let tally = Self.tally(working, done, waiting)
+        if working > 0 { return tally }
         let sleeps = armed && settings.mode == .agents && connected && now(isPast: armedAt! + sessions.idleAfter)
-        return (done.isEmpty ? "" : done + ". ") + "Nothing is left running\(sleeps ? ", so the Mac can sleep now" : "")."
+        return sleeps ? (tally.isEmpty ? "" : tally + " ") + "The Mac can sleep now." : tally.isEmpty ? "Nothing else is running." : tally
+    }
+
+    private static func sessions(_ n: Int) -> String { n == 1 ? "A session" : "\(n) sessions" }
+
+    /// An agent's own words can go on for a paragraph.
+    private static func short(_ s: String) -> String {
+        let line = s.prefix { $0 != "\n" }
+        return line.count <= 80 ? String(line) : line.prefix(79).trimmingCharacters(in: .whitespaces) + "\u{2026}"
     }
 
     /// What a run that ends early leaves behind.
     private var leftBehind: String {
-        let working = sessions.all.filter(\.holds).count, waiting = sessions.all.filter { $0.asks || $0.activity == .stopped }.count
-        let parts = [working == 0 ? nil : "\(working) still working", waiting == 0 ? nil : "\(waiting) waiting for you"].compactMap { $0 }
-        return parts.isEmpty ? "" : " Sessions: \(parts.joined(separator: ", "))."
+        let left = Self.tally(sessions.all.filter(\.holds).count, 0, sessions.all.filter { $0.asks || $0.activity == .stopped }.count)
+        return left.isEmpty ? "" : " " + left
     }
 
     /// The sessions a limit or an error stopped, as one thing to say.
@@ -512,7 +514,7 @@ public final class Engine {
                          message: latest.limit?.message ?? "", count: hit.count)
     }
 
-    /// Whether Claude Code goes on by itself after a reset. Asked only when it matters.
+    /// Whether an agent that can go on by itself after a reset will. Asked only when it matters.
     public var autoContinue: () -> Bool = { true }
 
     private func announceLimit(_ now: Date) {
@@ -547,21 +549,18 @@ public final class Engine {
         if let v = Self.view(paused, true) {
             let (names, _) = list(v.agents), at = v.resetsAt.map(Mac.clock) ?? "an unknown time"
             world.log("limit_hit", "\(names) hit a usage limit, resets at \(at)", nil)
-            world.notify(.limitHit, "\(names) hit a usage limit", autoContinue()
-                ? "It resets at \(at), and \(names) should continue by itself then."
-                : "It resets at \(at). Auto-continue is off in Claude Code, so it won't continue by itself.")
+            world.notify(.limitHit, "Usage limit reached", autoContinue() ? "Work should continue at \(at)." : "Resets at \(at). Work won\u{2019}t continue by itself.")
         }
         if let v = Self.view(missed, false), let at = v.resetsAt.map(Mac.clock) {
             let (names, _) = list(v.agents)
             world.log("limit_missed", "\(names) didn't continue after the \(at) reset", nil)
-            world.notify(.limitMissed, "\(names) didn't continue after the reset",
-                         "Open the session and send \u{201C}continue\u{201D}. Overnight shows how to make it continue by itself next time.")
+            world.notify(.limitMissed, "\(Self.sessions(v.count)) didn\u{2019}t continue", "The limit reset at \(at). Send \u{201C}continue\u{201D}.")
         }
         if let v = Self.view(stopped, false) {
             let (names, _) = list(v.agents)
             world.log("limit_missed", "\(names) stopped: \(v.message)", nil)
-            world.notify(.limitMissed, "\(names) stopped", v.message
-                + (v.resetsAt.map { " It resets at \(Mac.clock($0)). Then open the session and send \u{201C}continue\u{201D}." } ?? ""))
+            world.notify(.limitMissed, "\(Self.sessions(v.count)) stopped",
+                         v.resetsAt.map { "Usage limit reached. Resets at \(Mac.clock($0))." } ?? Self.short(v.message))
         }
     }
 
@@ -583,11 +582,11 @@ public final class Engine {
     public var status: (title: String, detail: String) {
         guard armed else {
             return externalOff
-                ? ("Sleep is turned off", "Something other than Overnight turned it off. Closing the lid won\u{2019}t sleep the Mac, "
-                    + "and Overnight\u{2019}s battery and heat guards aren\u{2019}t watching.")
+                ? ("Sleep is turned off", "Something other than Overnight turned it off, so closing the lid won\u{2019}t sleep the Mac. "
+                    + "To turn it back on, click Keep awake tonight, then Let it sleep.")
                 : ("Normal sleep", "Closing the lid puts the Mac to sleep.")
         }
-        let stop = stopsAt.map(Mac.clock), idle = settings.idleMinutes
+        let stop = stopsAt.map(Mac.clock)
         if pausing { return ("Going to sleep", "Overnight stays on and keeps the Mac awake again once you\u{2019}re back.") }
         if !holding {
             let why = sessions.needsYou > 0 ? "An agent is waiting for you"
@@ -595,6 +594,13 @@ public final class Engine {
             return ("The Mac can sleep", "\(why), so closing the lid sleeps the Mac. If an agent starts working while the lid is open, "
                 + "Overnight keeps it awake again.")
         }
+        let (title, detail) = awake(stop)
+        guard !heatCounts, tooHot else { return (title, detail) }
+        return (title, (overLimit.map { "It\u{2019}s \($0), and your limit is \(Mac.degrees(Double(settings.heatLimit)))." } ?? "macOS says the Mac is too hot.")
+            + " Closing the lid now sleeps the Mac, so let it cool down first.")
+    }
+
+    private func awake(_ stop: String?) -> (String, String) {
         if settings.mode == .night { return ("Awake all night", "The lid can close. Stays awake until \(stop ?? "you stop it").") }
         if !connected {
             return ("Awake until \(stop ?? "you stop it")", "No agent is connected, so Overnight can\u{2019}t tell when the work is done. The lid can close.")
@@ -608,7 +614,7 @@ public final class Engine {
             return ("Awake while \(names.0) work\(names.1 ? "" : "s")", "The lid can close. The Mac sleeps once the work is done"
                 + (stop.map { ", or at \($0)." } ?? "."))
         }
-        return ("Awake, waiting for work", "The Mac sleeps if no agent starts within \(idle) min of turning this on.")
+        return ("Awake, waiting for work", "The Mac sleeps if no agent starts within \(settings.idleMinutes) min of turning this on.")
     }
 
     public static func gb(_ bytes: Int64) -> String { "\(Int((Double(bytes) / 1e9).rounded())) GB" }

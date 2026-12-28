@@ -4,6 +4,10 @@ public struct LimitHit: Equatable {
     /// nil when the agent didn't say.
     public var resetsAt: Date?
     public var message: String
+
+    static let reached = "Usage limit reached."
+    /// "server_error" as "Error: server error."
+    static func error(_ kind: String?) -> String { kind.map { "Error: \($0.replacingOccurrences(of: "_", with: " "))." } ?? "It stopped on an error." }
 }
 
 /// What the end of a transcript says about its session. The hooks say when a
@@ -100,7 +104,7 @@ public struct Evidence: Equatable {
             let blocks = content as? [[String: Any]] ?? []
             if o["isApiErrorMessage"] as? Bool == true {
                 guard o["error"] as? String == "rate_limit" else { continue }
-                let text = blocks.first?["text"] as? String ?? "Claude hit a usage limit."
+                let text = blocks.first?["text"] as? String ?? LimitHit.reached
                 let r = (o["quotaLimits"] as? [String: Any])?["resetsAt"] as? Double
                 e.limit = LimitHit(resetsAt: r.map(Date.init(timeIntervalSince1970:)) ?? at.flatMap { resetTime(text, after: $0) }, message: text)
                 (e.ended, e.endedAt) = (true, at)
@@ -158,9 +162,9 @@ public struct Evidence: Equatable {
                 guard let error = p["error"] as? [String: Any] else { continue }
                 let kind = error["codex_error_info"] as? String, text = error["message"] as? String ?? ""
                 if kind == "usage_limit_exceeded" {
-                    e.limit = LimitHit(resetsAt: at.flatMap { codexReset(text, after: $0) }, message: "Codex hit a usage limit.")
+                    e.limit = LimitHit(resetsAt: at.flatMap { codexReset(text, after: $0) }, message: LimitHit.reached)
                 } else {
-                    e.failure = "It stopped on an error\(kind.map { " (\($0.replacingOccurrences(of: "_", with: " ")))" } ?? "")."
+                    e.failure = LimitHit.error(kind)
                 }
             default: break
             }

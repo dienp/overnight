@@ -121,7 +121,7 @@ The system font throughout. Hierarchy comes from size and weight.
 2. The mode, then Stop at with its time.
 3. Notices, only when there are any: an update, a limit, agents to connect, auto-continue that's off, low disk space.
 4. Sessions, at most six. What needs you comes first, then what's working, then the rest.
-5. Two tiles, Battery and Heat: the reading, a meter with a mark at the limit, and the limit in words. They open the limits in Settings.
+5. Two tiles, Battery and Heat: the reading, a meter with a mark at the limit, and the limit in words. The heat limit counts only with the lid closed unless you change that, and its tile says which. They open the limits in Settings.
 6. The footer: lid lock, and the gear that opens Settings.
 
 Both halves pad 14 above and below and 16 at the sides. Blocks sit 12 apart, sessions 11.
@@ -141,7 +141,7 @@ Cards have 8 corners, groups and the sky's button 10. Every other control keeps 
 ## Components
 
 - **Main button:** 34 high and full width. Keep awake tonight is gold with `#23264F` text and answers to Return. Let it sleep is white at 13%. It's the only filled button in the app, and the only one that's drawn here: a system button turns gray in a window that isn't active, and its title couldn't be read on the sky.
-- **Notice card:** the tint at 13%, padding 9 by 11, 4 between lines. A bold line says what it is, a second line says what to do, and a small button or link does it.
+- **Notice card:** the tint at 13%, padding 9 by 11, 4 between lines. A bold line says what it is, a second line says what to do, and a small button or link does it. A prompt is copied right there, and then the card says where to paste it.
 - **Session row:** the name, then the agent and project under it, and the state at the right. A dot before it sends out a ring while there's work, is solid when the session waits, and hollow when it's done. The whole row is a button that brings the session's app to the front, and lights up under the pointer. The tooltip explains the state.
 - **Meter:** 5 high, with a mark where the limit is. The number and the limit always stand next to it in words, so it never says anything by color alone.
 - **Group:** the label color at 3.5%, a border at 7%.
