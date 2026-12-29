@@ -16,7 +16,7 @@ Overnight is a macOS menu bar app that keeps a MacBook awake with the lid closed
 
 Overnight isn't notarized by Apple yet. The first time you open it, go to System Settings › Privacy & Security and click Open Anyway.
 
-After that, Overnight opens when you log in and tells you when a new version is out. It installs one only when you click Update, or by itself if you turn on Install updates automatically. Both are in Settings › General.
+After that, Overnight opens when you log in and tells you when a new version is out. It installs one only when you click Update, or by itself if you turn on Install updates automatically. Both are in Settings › General. During a run the button says Stop and Update: it ends the run, updates, and opens again so you can start the next one.
 
 ## Connect your agents
 

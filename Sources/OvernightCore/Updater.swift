@@ -38,7 +38,7 @@ public enum UpdateError: Error, LocalizedError, Equatable {
         case .badArchive(let why): return "The update is damaged, so it wasn't installed: \(why)."
         case .notNewer: return "The update isn't newer than this version, so it wasn't installed."
         case .needsMacOS(let version): return "The update needs macOS \(version) or later."
-        case .busy: return "Overnight can update once it stops keeping the Mac awake."
+        case .busy: return "Overnight is keeping the Mac awake, so it didn't update."
         case .notAnApp: return "This copy of Overnight isn't an app, so it can't update itself."
         case .translocated:
             return "macOS is running Overnight from a temporary place. Move Overnight to your Applications folder, open it from there and update again."

@@ -388,8 +388,6 @@ final class Updates {
     private(set) var next = Date() + 60
     private var checking = false
 
-    static let busy = "Overnight can update once it stops keeping the Mac awake."
-
     func tick(_ c: Controller) {
         let s = c.engine.settings
         guard s.checkUpdates else { return next = .distantFuture }
@@ -432,17 +430,27 @@ final class Updates {
         }
     }
 
+    /// During a run this is your Stop and Update. The run goes on until the new
+    /// app is in place, so an update that fails doesn't cost you the night.
     func install(_ c: Controller, byItself: Bool = false) {
-        guard let r = found, !installing else { return }
-        guard !c.engine.armed, !c.arming else { return error = Self.busy }
+        guard let r = found, !installing, !c.arming else { return }
+        let e = c.engine, run = e.armedAt, lid = e.world.lidClosed()
         installing = true
         error = nil
         c.changed()
-        Updater.install(r, bundle: Bundle.main.bundleURL, mayInstall: { !c.engine.armed && !c.arming }) { [self] result in
+        Updater.install(r, bundle: Bundle.main.bundleURL, mayInstall: {
+            // A run you started since, or closed the lid on, is one you want.
+            !c.arming && (!e.armed || e.armedAt == run && (lid == true || e.world.lidClosed() != true))
+        }) { [self] result in
             installing = false
             if case .failure(let e) = result {
                 error = e.localizedDescription
                 return c.changed()
+            }
+            if e.armed {
+                e.disarm("Stopped to update to \(r.version).")
+                // The new app opens its popover, to start again from.
+                unlink(c.data + "/.welcomed")
             }
             c.log.append("updated", "Updated to \(r.version)")
             if byItself { c.show("Overnight updated to \(r.version)", "It was installed automatically.") }

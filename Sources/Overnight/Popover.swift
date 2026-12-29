@@ -90,7 +90,7 @@ final class PopoverContent: NSViewController {
         let sessions = shownSessions
         let limit = e.limit
         let p = e.power
-        let bodyNow = ["\(e.settings.mode)\(e.settings.stopEnabled)\(e.connected)\(e.diskLow)\(e.sleepDisabled)\(e.armed)", footer, "\(vitals(p))", "\(c.autoContinue)", copied ?? "",
+        let bodyNow = ["\(e.settings.mode)\(e.settings.stopEnabled)\(e.connected)\(e.diskLow)\(e.sleepDisabled)\(e.armed)\(c.arming)", footer, "\(vitals(p))", "\(c.autoContinue)", copied ?? "",
                        u.found?.version ?? "", "\(u.installing)", u.error ?? "", "\(String(describing: limit))"]
             + sessions.map { "\($0.agent)\($0.id)\($0.activity)\($0.holds)" + state($0).text } + c.statuses.map { "\($0.key)\($0.value)" }.sorted() + unused
         if bodyNow != bodyShown {
@@ -201,11 +201,13 @@ final class PopoverContent: NSViewController {
         let e = c.engine
         var views: [NSView] = []
         if let r = c.updates.found {
-            let u = c.updates, busy = e.armed || c.arming
-            let b = button(u.installing ? "Updating…" : "Update") { [unowned self] in c.updates.install(c) }
+            let u = c.updates
+            let b = button(u.installing ? "Updating…" : e.armed ? "Stop and Update" : "Update") { [unowned self] in c.updates.install(c) }
             b.controlSize = .small
-            b.isEnabled = !u.installing && !busy
-            let detail = u.installing ? "Downloading. Overnight restarts when it\u{2019}s done." : u.error ?? (busy ? Updates.busy : "You have \(Controller.version).")
+            b.isEnabled = !u.installing && !c.arming
+            let detail = u.installing
+                ? e.armed ? "Downloading. Keep the lid open: this run ends when Overnight restarts." : "Downloading. Overnight restarts when it\u{2019}s done."
+                : u.error ?? "You have \(Controller.version)." + (e.armed ? " Updating ends this run. To start again, you enter your password." : "")
             views.append(Card(.brand, [row(label("Overnight \(r.version) is available", 12, .semibold, lines: 1), b), label(detail, 11, .regular, .secondaryLabelColor),
                                        link("What\u{2019}s new") { [unowned self] in c.open(Links.release(r.version)) }]).wide())
         }

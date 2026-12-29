@@ -180,7 +180,9 @@ Claude's own phone notifications go through Remote Control, which some organizat
 
 ## Updates and opening at login
 
-A minute after it starts, and every 6 hours, Overnight reads `latest.json` from the newest GitHub release. When that names a newer version, it sends one notification and shows an Update button in the popover. Nothing installs until you press it, unless Install updates automatically is on. Then Overnight installs the update by itself while it isn't keeping the Mac awake and the popover is closed, and says so in a notification as it restarts. An update never installs during a run, because restarting would end the night.
+A minute after it starts, and every 6 hours, Overnight reads `latest.json` from the newest GitHub release. When that names a newer version, it sends one notification and shows an Update button in the popover. Nothing installs until you press it, unless Install updates automatically is on. Then Overnight installs the update by itself while it isn't keeping the Mac awake and the popover is closed, and says so in a notification as it restarts. It never does that during a run, because restarting ends the run.
+
+You can still update during one: the button then says Stop and Update. The run goes on while the update downloads and is checked, and ends only once the new app is in place, so an update that fails changes nothing. The new app then opens its popover, because starting again takes your password: Overnight keeps no admin rights between runs. If you close the lid during the download, or start another run, the update isn't installed and the Mac stays awake.
 
 Before it replaces itself, [the updater](Sources/OvernightCore/Updater.swift) checks the archive's signature against the public key built into the app. It also checks that the version is newer and matches the signed one, that the archive holds nothing but Overnight, and that the app's code signature is intact. The new app takes the old one's place in one step, so there's always a complete app.
 

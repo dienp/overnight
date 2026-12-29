@@ -49,7 +49,7 @@ Capabilities today:
 - Storage: a free-space warning, a measure of common space hogs, and a fixed prompt to copy into any agent, which lists what it found and asks before it deletes anything.
 - Log: a summary of the last run and a timeline of the last 48 hours.
 - Phone alerts through ntfy: the notifications the user picks for the phone, sent only while they're away by default (lid closed without an external display, or no input for 5 minutes). Claude's own phone push needs Remote Control, which organizations can turn off (the author's has), so Overnight doesn't rely on it.
-- Updates: checks GitHub every 6 hours, says when a version is out, and installs it from the popover's **Update** button. **Install updates automatically** is off by default. Neither restarts the app during a run.
+- Updates: checks GitHub every 6 hours, says when a version is out, and installs it from the popover's **Update** button. During a run the button is **Stop and Update**: the run goes on through the download, ends once the new version is in place, and the new app opens its popover to start again from. **Install updates automatically** is off by default and never ends a run.
 
 Binding constraints (confirmed):
 - **No permanent root.** Never install sudoers rules, launch daemons or anything system-wide. A root helper is started through the macOS admin prompt, once per run, and exits when released or when the app quits.
